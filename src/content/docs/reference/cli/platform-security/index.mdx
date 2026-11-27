@@ -1,0 +1,96 @@
+---
+title: 平台安全审计命令
+description: 用管理员会话开启安全审计、选择扫描模式与模型、设置每月消费额度，并处理问题与公开请求。
+---
+
+这些命令使用你的管理员会话。平台选择、预览与确认方式见[平台管理](/docs/reference/cli/platform)。项目以 id 指定；`--project` 过滤条件也接受 slug。
+
+## 开启安全审计
+
+安全审计需要平台所在 Cloudflare 账户具备 Cloudflare Containers 与 Workers AI。在安装或升级时允许它们：
+
+```sh
+void platform install --security-audits [options]
+void platform upgrade [id] --security-audits
+void platform repair [id] --security-audits
+```
+
+这只是允许该功能，不会再做别的。在你设置扫描模式之前，不会扫描任何项目。运行时令牌需要令牌页面列出的 Containers 权限。卸载平台也会删除扫描器、它的容器应用、它的扫描副本，以及它复制过来的扫描器镜像。
+
+然后检查账户并选择模式：
+
+```sh
+void platform security probe
+void platform security policy <disabled|public|all> [--plan] [--yes]
+void platform security policy --project <project-id> <inherit|always|never> [--plan] [--yes]
+void platform security status
+```
+
+`probe` 检查账户能否运行扫描，并报告每一项缺失的要求。`policy` 选择扫描哪些项目，`--plan` 显示该变更影响多少项目。开启模式会先运行探测，失败时拒绝开启。
+
+`policy --project` 设置单个项目自己的规则。`always` 让它在每次部署时扫描，即使零信任正在保护它。`never` 停止它的扫描：部署、重扫、sweep、backfill 与 `void project security check` 都不再执行。开启[项目公开前扫描](/docs/platform/administration/security-audits#项目公开前扫描)时，把它设为公开的请求仍会先扫描。`inherit` 让项目重新跟随扫描模式。模式为 `disabled` 时该规则不起作用。规则本身不会启动扫描；要用 `rescan` 立刻扫描项目。`status` 会列出设置了自有规则的项目。
+
+## 模型、限制与花费
+
+```sh
+void platform security models [--default <id>] [--block <id,...>] [--unblock <id,...>] [--accept-provider-notice] [--plan] [--yes]
+void platform security models --provider <openai|anthropic> (--key-stdin | --remove-key) [--plan] [--yes]
+void platform security limits [--concurrency <n>] [--scan-timeout <minutes>] [--plan] [--yes]
+void platform security budget [--platform-usd <n> | --platform-off] [--project-default-usd <n> | --project-caps <on|off>] [--plan] [--yes]
+void platform security budget --project <project-id> (--usd <n> | --clear) [--plan] [--yes]
+void platform security model <project-id> <model-id|--default> [--accept-provider-notice] [--plan] [--yes]
+```
+
+`limits --concurrency` 设置平台上同时运行多少扫描，`--scan-timeout` 设置单个扫描最多运行多久。每个 Cloudflare（`@cf`）模型同时只运行一个扫描，因此只有使用不同模型时才能并行更多扫描。第三方运行的模型需要先用 `--accept-provider-notice` 接受它的提供方声明。`--provider <name> --key-stdin` 从标准输入读取并保存你自己的 OpenAI 或 Anthropic API 密钥，供该提供方的模型使用；请从密码管理器管道输入并加上 `--yes`。Void 会用该密钥做一次 1 token 的测试调用，只有成功才保存。`--remove-key` 会删除它。参见[使用自己的提供方密钥](/docs/platform/administration/security-audits#使用自己的提供方密钥)。不带参数的 `budget` 显示额度与本月花费；带上额度参数则修改它们。`--platform-usd` 设置平台额度并开启它。`--project-default-usd` 设置所有项目的默认额度并开启项目额度；`--project-caps off` 会移除它。`--project <id> --usd <n>` 设置该项目管理员可为它设定的上限，`--clear` 移除该限制。项目管理员为自己项目设置的更低额度仍然有效。没有单独限制时，项目使用其所有者所属计划的[计划额度](/docs/reference/cli/platform-config)，然后使用默认值。
+
+## 问题与扫描
+
+```sh
+void platform security findings [--project <id-or-slug>] [--urgent] [--state <open|resolved|all>] [--severity <level>] [--format sarif]
+void platform security show <project-id> <finding-id,...>
+void platform security resolve <project-id> <finding-id,...> --reason <fixed|false-positive|accepted-risk> --comment "<text>" [--yes]
+void platform security reopen <project-id> <finding-id,...> --comment "<text>" [--yes]
+void platform security comment <project-id> <finding-id,...> "<text>" [--yes]
+void platform security scans [--project <id-or-slug>] [--status <status>] [--trigger gate]
+void platform security rescan <project-id> [--client-assets] [--yes]
+void platform security backfill [--plan] [--yes]
+void platform security sweeps <on|off> [--every-days <n>] [--plan] [--yes]
+void platform security fallback <on|off> [--plan] [--yes]
+void platform security cancel <scan-id> [--yes]
+```
+
+列表一次显示一页；请用 `--limit`（最多 100）与 `--page`。问题按从旧到新排列。`findings --format sarif` 会把匹配的问题跨项目打印成一个 SARIF 2.1.0 文件（最多 10,000 个问题）；它不接受 `--limit` 与 `--page`。多个问题可以用逗号一起指定并一起修改；在任何改动之前都会先检查它们。
+
+`rescan` 对线上部署做一次完整扫描。它会说明使用哪个模型、最多可能花费多少，然后开始前先征求确认。每月额度同样适用于重扫。`--client-assets` 还会从随客户端 bundle 一起部署的 source map 中审查它们的源码。项目管理员可以用 `void project security scan` 发起同样的扫描。
+
+开启安全审计不会扫描任何已经上线的项目。`backfill` 会扫描范围内从未被扫描过的每个线上部署，每次最多 50 个项目；其余的请再次运行。`--plan` 显示它影响多少项目以及这些扫描最多可能花费多少。代码已不再保存的部署无法扫描；预览会把这些算进去，每个项目的下一次部署会扫描它。
+
+`sweeps on` 会按计划完整复查每个线上应用，比部署扫描更深入：某个项目已经 `--every-days` 天（7 到 90，默认 30）没有做过完整扫描时才会被 sweep。每小时只会启动少量 sweep，以便部署扫描继续推进。线上代码已不再保存的项目在重新部署之前不会被 sweep。sweeps 默认关闭；每次的花费都高于部署扫描，且每月额度同样适用。
+
+当基于第三方模型的扫描被拒绝、返回无法读取的输出或超时时，`fallback on` 会用 `@cf` 默认模型把该部署再扫描一次。这次扫描把代码留在 Cloudflare，并覆盖相同的变更。它绝不会从 `@cf` 模型切换到第三方模型。fallback 默认关闭；每次 fallback 扫描相当于多花一次扫描，且每月额度同样适用。
+
+## 告警、摘要与 webhook
+
+```sh
+void platform security digest <on|off> [--plan] [--yes]
+void platform security webhook <https-url|off> [--plan] [--yes]
+```
+
+当一个项目的扫描因项目自身原因连续三次没有成功（被拒绝、输出无法读取、超时或不完整）时，项目所有者、它的管理员与每位安装管理员会收到关于这轮失败的一封邮件。当最近 24 小时内超过 20% 的扫描因平台原因失败（没有 AI 额度、扫描器错误或队列过长）时，安装管理员当天会收到一封邮件。
+
+`digest on` 会在每周一给安装管理员发送一封邮件，汇总上一周的数据：扫描次数、新增与已解决的问题、仍未处理的紧急问题，以及公开请求。默认关闭。
+
+`webhook` 会把每个安全事件以签名 JSON 请求体发送到一个 `https` URL，其中只含 id 与计数，绝不含标题、文件路径或代码。设置 URL 时会显示一次签名密钥；再次设置会生成新密钥。每个请求都带 `X-Void-Event` 类型（例如 `security.findings`）、重试时保持不变的 `X-Void-Delivery` id，以及 `X-Void-Signature: t=<seconds>,v1=<hex>`，其中 `t` 是发送时间，`v1` 是 `<t>.<body>` 用该密钥计算的 HMAC-SHA256。10 秒内没有返回 2xx 的请求会重试两次。即使平台邮件关闭，webhook 也会发送。
+
+## 项目公开前扫描
+
+开启[项目零信任](/docs/reference/cli/platform-zero-trust)后，你可以让项目从受保护变为公开的过程暂停，直到扫描通过：
+
+```sh
+void platform security public-gate <on|off> [--plan] [--yes]
+void platform security public-requests [--project <id-or-slug>] [--state <open|closed|all>]
+void platform security bypass <project-id> --reason "<text>" [--yes]
+void platform security bypasses [--project <id-or-slug>]
+```
+
+平台零信任关闭时，`public-gate on` 会被拒绝。跳过会跳过扫描，但绝不会跳过未处理的紧急问题，并会带着理由被记录。

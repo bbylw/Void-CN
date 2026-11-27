@@ -52,13 +52,15 @@ import Callout from '@/components/docs/Callout.astro';
 | `void account login`              | 登录某个 Void 平台                                                      |
 | `void cloudflare login`           | 通过 Void 登录 Cloudflare                                               |
 | `void platform install`           | 在 Cloudflare 上安装企业自己的 Void 平台                                |
+| `void platform security`          | 管理安全审计：扫描模式、模型、额度、问题与告警                          |
 | `void connect <url>`              | 让 CLI 连接到一个 Void 平台；主机名默认使用 HTTPS                       |
 | `void project link`               | 把当前目录关联到一个项目                                                |
 | `void project logs`               | 查看已部署项目的运行时日志                                              |
 | `void project requests`           | 查看请求级别的流量（状态码、方法、耗时）                                |
 | `void project rollback`           | 回滚到上一次部署                                                        |
 | `void project cancel`             | 取消进行中的部署                                                        |
-| `void project zero-trust`         | 查看或覆盖项目的 Zero Trust 防护                                        |
+| `void project zero-trust`         | 查看或覆盖项目的 Zero Trust 防护，或跳过安全扫描                        |
+| `void project security`           | 查看问题与扫描、设置模型与预算、发起扫描、部署前检查代码                |
 | `void project purge-cache`        | 清除全部已缓存页面（Void 平台）                                         |
 | `void build logs`                 | 流式输出、截尾或下载构建日志                                            |
 | `void email status`               | 在你自己的 Cloudflare 账户上查看邮件就绪状态（`--platform cloudflare`） |

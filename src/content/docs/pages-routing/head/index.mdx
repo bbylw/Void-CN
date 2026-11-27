@@ -9,7 +9,7 @@ import Callout from '@/components/docs/Callout.astro';
 
 ## 页面标题与元数据
 
-从 `.server.ts` 文件导出一个 `head()` 函数。它会收到 Hono context 与解析后的 loader props，返回一个 `HeadDescriptor`：
+从 `.server.ts` 文件导出一个 `head()` 函数。它会收到 Hono context 与解析后的 loader props，返回一个 `HeadConfig`：[head 字段](#headdescriptor)，外加可选的 [`titleTemplate`](#页面标题模板)：
 
 ```ts title="pages/posts/[slug].server.ts"
 import { defineHandler, defineHead } from 'void';
@@ -94,18 +94,33 @@ export default defineMiddleware(async (c, next) => {
 
 想为某个板块彻底去掉后缀（包括配置里的那个），把模板设为空字符串：`c.set('headDefaults', { ...c.get('headDefaults'), titleTemplate: '' })`。此时 `/admin` 下返回 `{ title: "Users" }` 的页面产出 `<title>Users</title>`。
 
+## 页面标题模板
+
+页面的 `head()` 也可以返回 `titleTemplate`。它会替换该页面上来自中间件与配置的模板。如果页面标题本身已经写明了站点名（例如首页），就可以用它：
+
+```ts title="pages/index.server.ts"
+import { defineHead } from 'void';
+
+export const head = defineHead(() => ({
+  title: 'My Site | Guides and Tutorials',
+  titleTemplate: '', // [!code highlight]
+}));
+```
+
+配置里写着 `"titleTemplate": "%s | My Site"` 时，这个页面产出 `<title>My Site | Guides and Tutorials</title>`，其他页面仍保留后缀。空字符串会去掉模板；其他取值会替换模板，因此 `titleTemplate: '%s - Docs'` 会赋予该页面自己的后缀。
+
 ## 优先级
 
 多个层同时提供 head 数据时，按下面的规则合并：
 
-| 字段        | 行为                                                                         |
-| ----------- | ---------------------------------------------------------------------------- |
-| `title`     | 页面优先。`titleTemplate` 取中间件的，否则取配置的，用来包裹胜出的标题。     |
-| `meta`      | 按 `name` 或 `property` 去重。页面条目覆盖相同的键，不冲突的条目追加在后面。 |
-| `link`      | 依次拼接：先配置，再中间件，最后页面。                                       |
-| `script`    | 依次拼接：先配置，再中间件，最后页面。                                       |
-| `htmlAttrs` | 浅合并，冲突时页面优先。                                                     |
-| `bodyAttrs` | 浅合并，冲突时页面优先。                                                     |
+| 字段        | 行为                                                                                     |
+| ----------- | ---------------------------------------------------------------------------------------- |
+| `title`     | 页面优先。`titleTemplate` 取页面的，否则取中间件的，再否则取配置的，用来包裹胜出的标题。 |
+| `meta`      | 按 `name` 或 `property` 去重。页面条目覆盖相同的键，不冲突的条目追加在后面。             |
+| `link`      | 依次拼接：先配置，再中间件，最后页面。                                                   |
+| `script`    | 依次拼接：先配置，再中间件，最后页面。                                                   |
+| `htmlAttrs` | 浅合并，冲突时页面优先。                                                                 |
+| `bodyAttrs` | 浅合并，冲突时页面优先。                                                                 |
 
 ## 社交预览 URL
 
@@ -137,6 +152,8 @@ export default defineConfig({
 绝对 URL 与其他标签保持你提供的取值。预渲染的页面请直接提供绝对 URL，例如 `https://example.com/og-image.jpg`：构建时并不知道站点的源，相对路径会原样留下。
 
 ## HeadDescriptor
+
+页面的 `head()`、中间件的 `headDefaults` 与配置里的 `head` 同样接受 `titleTemplate?: string`（即 `HeadConfig` 类型）。
 
 ```ts
 interface HeadDescriptor {

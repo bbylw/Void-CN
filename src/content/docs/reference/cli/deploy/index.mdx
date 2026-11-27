@@ -72,6 +72,10 @@ VOID_API_URL=https://second.example.com void deploy --platform void --project my
 
 `VOID_API_URL` 决定平台，`--project` 决定该平台的项目。当覆盖的是另一个平台已保存的关联时，必须显式写出项目名。已有的项目关联与部署偏好都不会被改动，即使目标项目是新创建的。`VOID_PROJECT` 以及当前平台上的其他项目同理。在未配置目标的情况下，首次部署仍会关联项目。见[部署到另一个 Void 平台](/docs/deployment)。
 
+### 安全提示
+
+平台开启了[安全审计](/docs/platform/administration/security-audits)时，`void deploy` 会在部署上线后打印扫描状态与仍未处理的紧急问题。部署已经发布，这条提示不会改变退出码。在已登录的终端中会列出问题标题与文件；在 CI 中以及对于只读成员，只打印计数与问题 id。用 `void project security list --urgent` 查看详情。
+
 ## `void deploy --platform cloudflare`
 
 按 `void.config.ts` 构建并部署到你的 Cloudflare 账户：
@@ -97,7 +101,7 @@ Void 会在需要时通过浏览器让你登录，并保存所选账户。在 CI
 
 使用过 `--skip-migrations` 之后，直连 Cloudflare 的部署历史会把已应用的迁移状态显示为 unknown。回滚代码不会逆转数据库变更。
 
-token 需要 Workers Scripts: Edit、对绑定资源的读取权限，以及对 Void 所要开通产品的编辑权限。第一次部署后请提交 `void.lock.json`，之后才能在其他机器或 CI 上使用。
+使用 API token 时，创建 Worker 需要 **Workers Admin**，更新 Worker 只需 **Workers Editor**。zone 与资源权限见 [Cloudflare CI 凭据](/docs/integrations/cloudflare)。第一次部署后请提交 `void.lock.json`，之后才能在其他机器或 CI 上使用。
 
 生产环境的服务端值请用 `void secret put <NAME>` 设置。本地 `.env` 的值永远不会被部署。部署前请运行 `void db generate` 并提交 schema 变更。
 

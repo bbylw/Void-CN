@@ -138,7 +138,8 @@ Worker 会处理未匹配的请求。把 `routing.notFound` 设为生成器的 4
     {
       name: 'inference.outputDir',
       type: 'string',
-      description: '静态应用类型的输出目录，相对项目根目录，默认',
+      description:
+        '静态应用类型的输出目录，相对项目根目录。项目依赖 void 时为 dist/client，因为 voidPlugin() 会把浏览器文件写在那里；其他情况：',
       default: 'dist',
     },
   ]}

@@ -48,13 +48,13 @@ void db seed [--file <path>] [--yes]
 ## `void db execute`
 
 ```sh
-void db execute <sql>
-void db execute --file <path>
-void db execute --remote <sql> [--yes]
-void db execute --remote --file <path> [--yes]
+void db execute <sql> [--json]
+void db execute --file <path> [--json]
+void db execute --remote <sql> [--yes] [--json]
+void db execute --remote --file <path> [--yes] [--json]
 ```
 
-对数据库执行临时 SQL。可以内联提供 SQL，也可以来自文件。会返回结果的语句以格式化表格打印，改动数据的语句不打印任何内容。包含多条语句的 SQL 按脚本执行，不打印结果。
+对数据库执行临时 SQL。可以内联提供 SQL，也可以来自文件。会返回结果的语句以格式化表格打印，改动数据的语句不打印任何内容。包含多条语句的 SQL 按脚本执行，不打印结果。传 `--json` 可以得到每条语句返回的行。
 
 默认作用于本地数据库。传 `--remote` 则对 `.void/project.json` 中选定的已部署数据库执行：
 
@@ -67,13 +67,49 @@ void db execute --remote --file <path> [--yes]
 
 在 TTY 中执行破坏性语句（`DELETE`、`UPDATE`、`DROP` 等）时，查询发往已部署数据库之前会先让你确认。TTY 下的 D1 import 无论文件内容是什么也都会先询问。用 `--yes` 跳过确认。非 TTY 环境（CI）从不询问，因此那里的 `--yes` 是可选的。
 
+### JSON 输出
+
+传 `--json` 以便在脚本里读取结果。stdout 只会收到一个 JSON 数组，每条语句一个条目，包含多条语句的 SQL 中的语句也在内。提示、警告、错误以及其他输出（例如 `void.config.ts` 或它启动的进程打印的消息）都走 stderr，失败时以非零状态退出。
+
+```sh
+void db execute --json "select count(*) as total from users; select id from users limit 1"
+```
+
+```json
+[
+  {
+    "results": [{ "total": 2 }],
+    "success": true,
+    "meta": { "changes": 0, "last_row_id": 0, "duration": 0.04 }
+  },
+  {
+    "results": [{ "id": 1 }],
+    "success": true,
+    "meta": { "changes": 0, "last_row_id": 0, "duration": 0.02 }
+  }
+]
+```
+
+每个条目的结构与 D1 结果以及 `wrangler d1 execute --json` 的条目相同：
+
+- `results`：语句返回的行，或者 `[]`。`NULL` 打印为 `null`，数字与文本保留类型，二进制值打印为字节数组。超出 ±9007199254740991、JSON 数字无法精确表示范围的整数会打印为十进制字符串，无限大与 NaN 分别打印为 `"Infinity"`、`"-Infinity"` 与 `"NaN"`。PostgreSQL 的 `bigint` 与 `numeric` 值打印为字符串（数组里也一样），`json` 与 `jsonb` 值里的数字保留数据库返回的位数。MySQL 的日期与时间打印为 MySQL 返回的文本，例如 `"2024-01-02 03:04:05.123456"`。远端 D1 数据库按 D1 API 报告的形式返回值。MySQL 的 `CALL` 是一个条目，包含存储过程返回的每个结果集的行；预编译 `CALL` 的 `EXECUTE` 同理，MariaDB 在存储程序之外运行的复合语句（如 `BEGIN NOT ATOMIC ... END`、`IF ... END IF`）也一样。
+- `success`：语句执行了则为 `true`。
+- `meta`：数据库对该语句的报告。D1 数据库报告 D1 的元数据，例如 `changes` 与 `last_row_id`（本地还包括 `duration`）。PostgreSQL 报告 `command` 与 `rowCount`，MySQL 对改动数据的语句报告 `affectedRows` 与 `insertId`。
+
+某条语句失败时，stdout 保持为空。
+
+`--json` 不能用于超过 100 KB 文件的直连 Cloudflare D1 import，因为后者不返回行。在 Void 平台的 D1 数据库上，`--remote --json` 每条命令只运行一条语句；`CREATE TRIGGER` 算一条语句。在 MySQL 上，如果无法判断结果属于哪条语句，`--json` 会在不执行任何语句的情况下停止：
+
+- `EXECUTE` 执行的是同一段 SQL 没有从引号字符串中预编译的语句，例如 `PREPARE s FROM @sql`，因此它可能是 `CALL`。存储过程也可能预编译语句，所以在 `CALL` 之后，再运行语句之前请重新预编译。这类从变量预编译语句的 SQL 请不要配合 `--json` 运行。
+- `SET sql_mode` 设置的不是引号括起的模式列表，例如 `SET sql_mode = @saved`，或者在引号字符串后跟反斜杠，会在不同模式下被读成不同的语句，其中可能包含 `CALL` 或其他返回多个结果的语句。请把 `sql_mode` 设为引号括起的列表（如 `'ANSI_QUOTES'`），或在单独的命令中运行该语句。
+
 ## `void db migrate`
 
 ```sh
 void db migrate [--remote]
 ```
 
-把待应用的迁移应用到本地数据库，不做重置。与 `void db reset` 不同，它保留已有数据，只运行尚未应用的迁移。
+把待应用的迁移应用到本地数据库，不做重置。与 `void db reset` 不同，它保留已有数据，只运行尚未应用的迁移。要允许破坏性迁移，请在 SQL 文件里单独一行写 `-- void:allow-destructive`。
 
 传 `--remote` 可以把待应用迁移应用到已保存的目标。托管项目需要先有 Void 登录与关联。直连 Cloudflare 的 D1 项目使用绑定的配置项 migration directory、table 与 pattern，且 D1 绑定必须设置 `migrations_dir`。直连的 PostgreSQL 与 MySQL 项目使用 shell 里的 `DATABASE_URL`。
 

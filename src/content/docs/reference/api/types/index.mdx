@@ -70,7 +70,7 @@ interface TypedHandler<V extends ValidatorSlots = {}, R = unknown> {
 
 ## `HeadDescriptor`
 
-`defineHead` 返回的页面 head 元数据的结构。所有字段都是可选的。
+页面 head 元数据的结构。所有字段都是可选的。
 
 ```ts
 interface HeadDescriptor {
@@ -81,6 +81,16 @@ interface HeadDescriptor {
   htmlAttrs?: Record<string, string>;
   bodyAttrs?: Record<string, string>;
 }
+```
+
+## `HeadConfig`
+
+由 `defineHead` 返回、作为中间件 `headDefaults` 设置，或在 `void.config.ts` 里作为 `head` 设置的 head 元数据。它在 [`HeadDescriptor`](#headdescriptor) 基础上增加了 `titleTemplate`。`%s` 会被替换为页面标题。页面的模板替换中间件的模板，中间件的替换配置的；空字符串会去掉模板。
+
+```ts
+type HeadConfig = HeadDescriptor & {
+  titleTemplate?: string;
+};
 ```
 
 ## `RouteMap`

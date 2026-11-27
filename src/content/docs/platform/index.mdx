@@ -17,19 +17,20 @@ import Callout from '@/components/docs/Callout.astro';
 
 两种目标使用完全相同的应用 API。核心平台额外提供共享访问控制与保留的部署历史：
 
-| 能力                                          | 直连 Cloudflare             | 核心自托管平台                   |
-| --------------------------------------------- | --------------------------- | -------------------------------- |
-| 静态站点、SPA 与原生页面 SSR                  | 支持                        | 支持                             |
-| 路由规则、WebSocket、队列、Cron 与 ISR        | 支持                        | 支持                             |
-| D1、KV、R2 与经 Hyperdrive 的外部 SQL         | 支持                        | 支持                             |
-| Workers AI 与提供方请求                       | 你的账户与网关              | 安装方的网关与代理               |
-| 运行时日志                                    | Cloudflare 实时 tail        | 保留的平台日志                   |
-| 应用回滚                                      | Worker 版本                 | 保留的平台部署记录               |
-| 带类型的 Durable State 与原生 Durable Objects | 支持                        | 支持                             |
-| 沙箱                                          | 需要 Workers Paid 与 Docker | 需要平台账户为 Workers Paid      |
-| 自定义应用域名                                | 支持                        | 用 `--custom-domains` 启用       |
-| 生成的 GitHub 部署工作流                      | 支持                        | 使用你自己的 CI 与受限开发者令牌 |
-| 用户后台与托管的 GitHub 构建                  | 不需要                      | 标准安装不包含                   |
+| 能力                                          | 直连 Cloudflare             | 核心自托管平台                                                                           |
+| --------------------------------------------- | --------------------------- | ---------------------------------------------------------------------------------------- |
+| 静态站点、SPA 与原生页面 SSR                  | 支持                        | 支持                                                                                     |
+| 路由规则、WebSocket、队列、Cron 与 ISR        | 支持                        | 支持                                                                                     |
+| D1、KV、R2 与经 Hyperdrive 的外部 SQL         | 支持                        | 支持                                                                                     |
+| Workers AI 与提供方请求                       | 你的账户与网关              | 安装方的网关与代理                                                                       |
+| 运行时日志                                    | Cloudflare 实时 tail        | 保留的平台日志                                                                           |
+| 应用回滚                                      | Worker 版本                 | 保留的平台部署记录                                                                       |
+| 带类型的 Durable State 与原生 Durable Objects | 支持                        | 支持                                                                                     |
+| 沙箱                                          | 需要 Workers Paid 与 Docker | 需要平台账户为 Workers Paid                                                              |
+| 每次部署的安全审计                            | 不可用                      | 用 `--security-audits` 启用；需要 Workers Paid、Containers，以及 Workers AI 访问权或额度 |
+| 自定义应用域名                                | 支持                        | 用 `--custom-domains` 启用                                                               |
+| 生成的 GitHub 部署工作流                      | 支持                        | 使用你自己的 CI 与受限开发者令牌                                                         |
+| 用户后台与托管的 GitHub 构建                  | 不需要                      | 标准安装不包含                                                                           |
 
 <Callout type="info">
   团队平台需要 Workers for Platforms

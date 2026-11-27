@@ -25,7 +25,7 @@ void platform install --resume --name <id>
 
 请保留企业保护，不要关掉它。自动的 Access setup 会把它那份受限范围的凭据，连同安装的加密恢复材料一起保存。对于一道已有的准入门，请确认它的服务策略允许安装令牌通过，并且该应用覆盖了打印出的 API 与 proxy origin。Cloudflare 管理 API 令牌无法为一个受 Access 保护的 HTTP 请求做认证。
 
-在自动 setup 的情况下，resume 还会在保留的 dispatch 健康主机名上创建或校验一条仅限 `/health` 的 Access 例外。Void 在该端点上仍然要求它私有的探测令牌；不带该令牌的请求无法到达任何应用。这样安装既能检查路由，又让员工保护与账户级 Default-Deny 保持启用。它不会为某个 Worker 整体或为已部署的应用绕过 Access。
+在自动 setup 的情况下，resume 还会在保留的 dispatch 健康主机名上创建或校验一条仅限 `/health` 及其下路径的 Access 例外。Void 在该端点上仍然要求它私有的探测令牌；不带该令牌的请求无法到达任何应用。这样安装既能检查路由，又让员工保护与账户级 Default-Deny 保持启用。它不会为某个 Worker 整体或为已部署的应用绕过 Access。
 
 对于外部提供的凭据，请把 `VOID_ACCESS_CREDENTIALS` 从密钥管理器设为一个对象，以每个确切的 API/proxy origin 为键，每条中包含 `CF_ACCESS_CLIENT_ID` 与 `CF_ACCESS_CLIENT_SECRET`。然后重跑 `void platform install --resume --name <id>`。Void 会保留已保存的资源，若这道门仍然拒绝它的检查就停止。账户级 Default-Deny 与已部署应用的策略仍然由你负责。
 
@@ -87,7 +87,9 @@ void platform upgrade [id]
 
 install、upgrade 与 repair 还会发布已保存的 [AI Gateway 日志](/docs/reference/cli/platform-users)设置。受影响的项目随后大约 2 分钟内可能显示 `pending`，包括那些回到 `inherit` 的项目。用 `void platform project show <project-id>` 查看进度。
 
-开始前，Void 会检查对安装的 Cloudflare 账户、Worker 与既有 R2 bucket 的访问权限。如果凭据被拒绝，请把 `CLOUDFLARE_API_TOKEN` 设为限定到该账户的管理令牌后重试。这会覆盖安装中保存的管理令牌。
+开始前，Void 会检查对安装的 Cloudflare 账户、Worker 与既有 R2 bucket 的访问权限。它会一次性列出所有缺失的权限，并指明 Cloudflare 拒绝的是哪份凭据。如果管理凭据被拒绝，请把 `CLOUDFLARE_API_TOKEN` 设为限定到该账户的管理令牌后重试。这会覆盖安装中保存的管理令牌。
+
+使用浏览器登录时，Void 会用运行时令牌访问 AI Gateway：`VOID_PLATFORM_RUNTIME_CLOUDFLARE_API_TOKEN`，或本机保存的那个。如果错误指向运行时令牌，请把 `VOID_PLATFORM_RUNTIME_CLOUDFLARE_API_TOKEN` 设为有效的运行时令牌，或把 `CLOUDFLARE_API_TOKEN` 设为具备 **Account → AI Gateway → Edit** 的管理令牌。Void 随后会用那个令牌而不是浏览器登录。
 
 某些升级会暂停应用流量，直到新版本通过健康检查。如果命令在流量暂停期间失败：
 
@@ -95,9 +97,13 @@ install、upgrade 与 repair 还会发布已保存的 [AI Gateway 日志](/docs/
 2. 修复报出的问题。
 3. 用同一个运行时运行打印出的 resume 命令。它成功后流量就会恢复。
 
+如果升级要加入安全扫描调度器，Void 会在开通新的 Durable Object 类时暂停流量。一旦 Cloudflare 创建了这个类，升级若停止，请用同一个运行时继续。Cloudflare 已无法再激活缺少该类旧版 API Worker。
+
 <Callout type="info" title="迁移安全性、凭据轮换与回滚">
 
-要更新运行时 Cloudflare 令牌、已启用 GitHub 登录时的 GitHub OAuth 凭据，或 R2 凭据，请在运行升级时提供它们的 `VOID_PLATFORM_*` 环境变量。只有你实际提供的值会替换线上凭据。来自旧工作站的恢复数据不会覆盖它们，升级也会保留线上的签名密钥与完整的项目加密密钥环。请把当前凭据保存在密钥管理器里，这样它们在 repair 重建某个缺失的 Worker 时同样能用来恢复。
+要更新运行时 Cloudflare 令牌、已启用 GitHub 登录时的 GitHub OAuth 凭据，或 R2 凭据，请在运行 `upgrade` 或 `repair` 时提供它们的 `VOID_PLATFORM_*` 环境变量。只有你实际提供的值会替换线上凭据。来自旧工作站的恢复数据不会覆盖它们，升级也会保留线上的签名密钥与完整的项目加密密钥环。请把当前凭据保存在密钥管理器里，这样它们在 repair 重建某个缺失的 Worker 时同样能用来恢复。
+
+请同时设置 `VOID_PLATFORM_R2_ACCESS_KEY_ID` 与 `VOID_PLATFORM_R2_SECRET_ACCESS_KEY`，即使只有 secret 变了也一样。Void 在改动平台之前会用 assets bucket 校验这对 R2 凭据。
 
 数据库迁移只向前。Void 会在升级前检查兼容性，并在需要中间版本时告诉你。如果部署失败，它会在兼容的数据库 schema 上尝试恢复上一个 Worker 版本。重试不会重复已完成的迁移。
 

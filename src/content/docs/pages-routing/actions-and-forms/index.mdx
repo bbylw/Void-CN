@@ -32,9 +32,9 @@ action 之后中间件不会再次运行。要更新[共享数据](/docs/pages-r
 
 ## Form
 
-把 `Form` 与 `useForm` 搭配使用，提交取值并展示校验与 action 错误。提交失败时，输入框保持可编辑。
+把 `Form` 与 `useForm` 搭配使用来提交取值。提交失败时，输入框保持可编辑。出现错误时，`Form` 会在字段上方显示一条提示：有 `form.error` 时显示 action 错误，否则把 `form.errors` 里的消息拼在一起。
 
-`Form` 从你的适配器导入。传入 `form`，可选传 `method="put"`、`"patch"` 或 `"delete"`；默认为 `"post"`。需要自定义 action 错误渲染器时使用 `renderError`（在 Svelte 中是一段代码片段）。
+`Form` 从你的适配器导入。传入 `form`，可选地把 `method` 设为 `"put"`、`"patch"` 或 `"delete"`，默认为 `"post"`。需要自定义 action 错误文案时使用 `renderError`（在 Svelte 中是一段代码片段）。无论是否用了 `renderError`，字段消息都通过这条提示展示。
 
 ## `useForm`
 
@@ -62,14 +62,12 @@ export default function CreateUser() {
         value={form.data.name}
         onChange={(e) => form.setData('name', e.target.value)}
       />
-      {form.errors.name && <span>{form.errors.name}</span>}
 
       <input
         name="email"
         value={form.data.email}
         onChange={(e) => form.setData('email', e.target.value)}
       />
-      {form.errors.email && <span>{form.errors.email}</span>}
 
       <SubmitButton />
     </Form>
@@ -88,10 +86,7 @@ const form = useForm('/users', { name: '', email: '' });
 <template>
   <Form :form="form">
     <input v-model="form.data.name" />
-    <span v-if="form.errors.name">{{ form.errors.name }}</span>
-
     <input v-model="form.data.email" />
-    <span v-if="form.errors.email">{{ form.errors.email }}</span>
 
     <button :disabled="form.pending">Create</button>
   </Form>
@@ -108,10 +103,7 @@ const form = useForm('/users', { name: '', email: '' });
 
 <Form {form}>
   <input bind:value={form.data.name} />
-  {#if form.errors.name}<span>{form.errors.name}</span>{/if}
-
   <input bind:value={form.data.email} />
-  {#if form.errors.email}<span>{form.errors.email}</span>{/if}
 
   <button disabled={form.pending}>Create</button>
 </Form>
@@ -127,10 +119,7 @@ export default function CreateUser() {
   return (
     <Form form={form}>
       <input value={form.data.name} onInput={(e) => form.setData('name', e.target.value)} />
-      {form.errors.name && <span>{form.errors.name}</span>}
-
       <input value={form.data.email} onInput={(e) => form.setData('email', e.target.value)} />
-      {form.errors.email && <span>{form.errors.email}</span>}
 
       <button disabled={form.pending}>Create</button>
     </Form>
@@ -147,7 +136,7 @@ export default function CreateUser() {
 | 属性 / 方法                      | 用途                                                                                                                                                   |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `data` / `setData`               | 当前表单取值，类型与 action 的 body schema 一致。                                                                                                      |
-| `errors`                         | 字段级校验错误，键的类型就是 body 字段名。                                                                                                             |
+| `errors`                         | 字段级校验错误，按 body 字段名和嵌套路径（如 `profile.name`、`contacts.0.email`）作为键。                                                              |
 | `error`                          | action 错误，或 `null`。                                                                                                                               |
 | `throwOnError`（选项）           | 设为 `false` 时，认证与服务器失败留在 `form.error` 里而不是抛出。                                                                                      |
 | `post`, `put`, `patch`, `delete` | 用对应方法提交表单。在 React 中它们是原生 form action 回调。                                                                                           |
@@ -157,11 +146,11 @@ export default function CreateUser() {
 | `recentlySuccessful`             | 提交成功后的 2 秒内为 `true`，适合做闪现提示。                                                                                                         |
 | `reset(...fields)`               | 把表单数据重置到当前默认值（提交成功后的默认值是最后提交的取值）。字段名可自动补全。把 `{ initial: true }` 放在第一位可重置到传给 `useForm` 的初始值。 |
 | `resetOnSuccess`（选项）         | 为 `true` 时，提交成功后默认值重置为挂载时的取值，表单数据也一并重置（除非在提交期间被编辑过）。适合保存后清空的创建表单。                             |
-| `setError(field, message)`       | 给某个字段设置客户端校验错误。                                                                                                                         |
-| `clearErrors(...fields)`         | 清除校验错误。字段名可自动补全。                                                                                                                       |
+| `setError(field, message)`       | 给某个字段设置客户端校验错误，字段也可以是 `profile.name` 这类嵌套路径。                                                                               |
+| `clearErrors(...fields)`         | 清除校验错误。字段名可自动补全。清除父字段也会清除其嵌套字段的错误。                                                                                   |
 | `clearError()`                   | 清除 `error`。                                                                                                                                         |
 
-客户端校验用 `setError()`。编辑某个字段会自动清除它的错误。
+客户端校验用 `setError()`。编辑某个取值会清除它的错误，并清除随之改变的嵌套取值的错误；未改动的字段保留原有错误。
 
 在 React 中原生表单提交用 `form.post`、`form.put`、`form.patch` 或 `form.delete` 作为原生 form action。需要可 await 的变更时，用 `action()`。在 Vue、Svelte 与 Solid 中，表单提交返回 `Promise<void>`；请捕获抛出的错误或使用框架的错误处理。
 
@@ -327,9 +316,41 @@ import { useForm } from '@void/react'; // 或 "@void/vue"、"@void/svelte"、"@v
 const form = useForm('/users', { name: '', email: '' }, { throwOnError: false });
 ```
 
-校验错误出现在 `form.errors`；其他 HTTP 失败出现在 `form.error`。`Form` 会替你展示错误。在 React 中，`onError` 也会收到它。
+校验错误出现在 `form.errors`；其他 HTTP 失败出现在 `form.error`。在 React 中，`onError` 也会收到它。
 
-网络错误与其他意外失败仍会抛出。被取消的提交不会设置表单错误。
+网络错误与其他意外失败仍会抛出。被取消的提交不会设置 `form.error`。
+
+当提示条显示字段错误时，再在 `Form` 里渲染 `form.errors.<field>` 会让消息重复一遍。想在每个输入框旁边显示消息，就用普通 `<form>` 配合 `form.post` 提交。除非你自己阻止提交，普通表单在重试等待期间也能提交。
+
+在 React 中，把 `form.post` 作为表单的 action 传入。
+
+```tsx
+import { useForm } from '@void/react';
+
+export default function CreateUser() {
+  const form = useForm('/users', { name: '', email: '' });
+
+  return (
+    <form action={form.post}>
+      <input
+        name="name"
+        value={form.data.name}
+        onChange={(e) => form.setData('name', e.target.value)}
+      />
+      {form.errors.name && <span>{form.errors.name}</span>}
+
+      <input
+        name="email"
+        value={form.data.email}
+        onChange={(e) => form.setData('email', e.target.value)}
+      />
+      {form.errors.email && <span>{form.errors.email}</span>}
+
+      <button disabled={form.pending}>Create</button>
+    </form>
+  );
+}
+```
 
 用 `isVoidActionError()` 读取 action 错误的 `status` 与 `message`，包括被抛出的那些：
 

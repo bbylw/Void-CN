@@ -185,7 +185,7 @@ pages 模式下站点级的 HTML `<head>` 默认值。用于设置标题模板�
 | 字段            | 类型                     | 说明                                                      |
 | --------------- | ------------------------ | --------------------------------------------------------- |
 | `title`         | `string`                 | 默认页面标题（被页面 `head()` 覆盖）                      |
-| `titleTemplate` | `string`                 | 包裹最终标题。`%s` 会被替换为页面标题。                   |
+| `titleTemplate` | `string`                 | 在 `%s` 处包裹标题。页面或中间件的模板会替换它            |
 | `meta`          | `Array<object>`          | 默认 `<meta>` 标签（按 `name`/`property` 去重，页面优先） |
 | `link`          | `Array<object>`          | 默认 `<link>` 标签（顺序拼接：配置、中间件、页面）        |
 | `script`        | `Array<object>`          | 默认 `<script>` 标签（顺序拼接：配置、中间件、页面）      |
@@ -576,11 +576,11 @@ SvelteKit、Nuxt、Analog 与 Astro 使用它们自己的错误页面，会忽�
 
 构建期推断的配置，包括 Void 如何检测你的应用类型、绑定与构建流程。
 
-| 选项                  | 类型                                         | 说明                                                |
-| --------------------- | -------------------------------------------- | --------------------------------------------------- |
-| `inference.appType`   | `"void" \| "framework" \| "spa" \| "static"` | 应用类型。省略时自动检测。                          |
-| `inference.outputDir` | `string`                                     | 静态应用类型的输出目录，相对项目根目录，默认 `dist` |
-| `inference.database`  | `"d1" \| "pg" \| "mysql"`                    | 数据库方言                                          |
+| 选项                  | 类型                                         | 说明                                                                                  |
+| --------------------- | -------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `inference.appType`   | `"void" \| "framework" \| "spa" \| "static"` | 应用类型。省略时自动检测。                                                            |
+| `inference.outputDir` | `string`                                     | 静态应用类型的输出目录，相对项目根目录，默认 `dist`（依赖 `void` 时为 `dist/client`） |
+| `inference.database`  | `"d1" \| "pg" \| "mysql"`                    | 数据库方言                                                                            |
 
 详见[支持的应用类型](/docs/app-types#显式配置)。
 
@@ -641,7 +641,7 @@ SvelteKit、Nuxt、Analog 与 Astro 使用它们自己的错误页面，会忽�
 
 ### inference.outputDir
 
-静态部署的输出目录，相对项目根目录。只在 `inference.appType` 为 `"spa"` 或 `"static"` 时有意义，默认 `"dist"`。
+静态部署的输出目录，相对项目根目录。只在 `inference.appType` 为 `"spa"` 或 `"static"` 时有意义。默认为 `"dist"`；项目依赖 `void` 时为 `"dist/client"`，因为 `voidPlugin()` 把浏览器文件写在那里，而服务端文件写到 `dist/ssr`。
 
 ## CLI 命令速查
 

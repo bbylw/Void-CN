@@ -120,6 +120,19 @@ AI logging published to 120 projects; expected by 14:03:20 UTC (normally within 
 
 用 `void platform config plans show <plan-id>` 或后台的用户详情页查看计划的默认值。如果 CLI 提示你的平台不支持计划默认值，请先运行 `void platform upgrade`。
 
+## 安全扫描额度
+
+开启[安全审计](/docs/platform/administration/security-audits)后，计划可以限定它名下每个项目在一个自然月（UTC）内最多花在扫描上的金额。在后台编辑计划的 **Security scan cap**：**Policy default**、**Monthly amount** 或 **No cap**。命令行方式：
+
+```sh
+void platform config plans set team --security-cap 200 --plan
+void platform config plans set team --security-cap 200 --yes
+```
+
+`--security-cap` 接受美元金额，`none` 表示不设上限，`inherit` 表示使用默认的项目额度。计划文件里用相同的取值写到 `securityCap` 字段。即便项目额度开关关闭，计划额度依然生效；`none` 会为计划下的项目解除默认的项目额度。你为单个项目单独设置的上限优先。平台总额度用尽后，仍会阻止所有扫描。
+
+变更立即生效：对下一次开始的扫描生效，对正在运行的扫描则从下一次模型调用起生效，因此调低额度可以中止一次扫描。复制计划会复制它的扫描额度，账户被移到接替计划后会使用那个计划的额度。参见[消费额度](/docs/platform/administration/security-audits)。
+
 ## 归档或移除计划
 
 归档一个计划可以停止把它分配给新账户，同时保留它当前的账户：
