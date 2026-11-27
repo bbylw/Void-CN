@@ -216,7 +216,7 @@ import { routeUrl } from 'void/routes';
 <Link href="/abuot">关于</Link> // ✗ 没有匹配的路由
 ```
 
-链接同时接受同页的 query 与 hash（`?page=2`、`#comments`），以及 `http://`、`https://`、`mailto:`、`tel:` URL。站内路径要写绝对路径，`../settings` 这类相对路径会被拒绝；静态段可以用原文（`/café menu`）或大写百分号编码（`/caf%C3%A9%20menu`）。
+链接同时接受同页的 query 与 hash（`?page=2`、`#comments`），以及 `http://`、`https://`、`mailto:`、`tel:` URL。`routeUrl()` 的结果同样可以带上 query 或 hash 后缀，因此 `` `${routeUrl('/users/[id]', { params: { id } })}?tab=activity` `` 也会被检查。站内路径要写绝对路径，`../settings` 这类相对路径会被拒绝；静态段可以用原文（`/café menu`）或大写百分号编码（`/caf%C3%A9%20menu`）。
 
 只能由根级动态路由（`/[slug]`、`/[...slug]`、`/[...]`）处理的 URL 必须改用 `routeUrl()`，例如 `routeUrl('/[...slug]', { params: { slug: 'dashboard' } })`；其他已声明路由仍然接受被检查的字符串。自定义 404 页面请使用 `_not-found`。
 

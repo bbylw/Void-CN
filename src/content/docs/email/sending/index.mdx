@@ -88,7 +88,7 @@ void email destinations
 
 在平台上，发件人被固定为你的项目。`from` 必须是你项目自己的平台地址——`<project-slug>@<mail-domain>` 或 `<project-slug>+<tag>@<mail-domain>`，可以带显示名——或者是用 `void email domain add` 注册的域名下的任意地址（见[在平台上使用你自己的域名](/docs/email/domains)）。例如平台的邮件域名是 `mail.example.com`，你可以写 `Acme <acme+noreply@mail.example.com>`。其他任何地址都会被拒绝并返回 `INVALID_FROM`。省略 `from` 时，Void 会自动填入 `<project-slug>+noreply@<mail-domain>`。如果项目所有者设置了[邮件别名](/docs/reference/cli/email)，`<alias>@<mail-domain>` 与 `<alias>+<tag>@<mail-domain>` 同样可被接受；默认地址仍是 slug 地址。
 
-在你自己的 Cloudflare 账户上，`from` 默认取 `void.config.ts` 里的 `email.from`，且必须属于你账户有权发送的域名；其他发件人会被 Cloudflare 拒绝，`sendEmail` 报为 `INVALID_FROM`。
+在你自己的 Cloudflare 账户上，`from` 默认取 `void.config.ts` 里的 `email.from`，且必须属于你账户有权发送的域名；其他发件人会被 Cloudflare 拒绝，`sendEmail` 报为 `INVALID_FROM`。如果 Worker 没有邮件绑定，请运行 `void email setup --platform cloudflare` 并重新部署，以解决 `BINDING_MISSING`。
 
 ## 稍后回复
 
@@ -158,6 +158,23 @@ await sendEmail({
 ```
 
 省略 `contentType` 时 Void 会根据文件名推断。显式给出的值必须是合法的媒体类型。`contentId` 就是 HTML 里 `cid:<id>` 引用的图片名；使用 `logo` 或 `logo@acme.dev` 这类 ID。编码后的整封邮件限制 5 MiB，自定义头部限制 16 KiB。附件字段非法或邮件超限会返回 `MIME_ERROR`。
+
+## 日历邀请
+
+把 iCalendar 文本传给 `calendar.content`，即可在邮件里附带日历邀请。邀请或更新时把 `calendar.method` 设为 `REQUEST`，取消时设为 `CANCEL`。iCalendar 文本里的 `METHOD` 要保持一致，并为不渲染邀请的邮件客户端附上 `text` 或 `html` 内容。
+
+```ts
+import { sendEmail } from 'void/email';
+
+function sendInvite(to: string, icsText: string) {
+  return sendEmail({
+    to,
+    subject: 'Project kickoff',
+    text: 'Please join the project kickoff. See the invite for the time.',
+    calendar: { method: 'REQUEST', content: icsText },
+  });
+}
+```
 
 ## 结果与错误
 

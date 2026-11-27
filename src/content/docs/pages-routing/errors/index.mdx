@@ -87,7 +87,9 @@ export const loader = defineHandler((c) => c.notFound());
 
 ## HTTP 异常
 
-抛出 `HTTPException` 可以在页面的布局里显示特定错误。例如账号被停用时返回 `403` 并附上说明：
+抛出 `HTTPException` 可以显示特定错误。Void 会在错误组件所在目录及其上层目录的页面布局里渲染被选中的 `_error`，包括这些位置上的具名布局；更深的布局会被丢弃。`layout = false` 时错误组件单独渲染。想保留某个板块的导航，请[在该板块里放一个 `_error`](#嵌套错误)。
+
+账号被停用时可以返回 `403` 并附上说明：
 
 ```ts title="pages/account.server.ts"
 import { HTTPException } from 'hono/http-exception';

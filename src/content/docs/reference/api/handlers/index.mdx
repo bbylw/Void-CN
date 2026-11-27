@@ -220,7 +220,7 @@ interface RenderAssetTags {
 
 ## `defineHead<P>(handler)`
 
-为 `.server.ts` 文件里的页面 `head()` 导出提供类型安全包装。第一个参数获得 [`CloudContext`](/docs/reference/api/types) 类型，第二个参数通过泛型获得 props 类型。
+为 `.server.ts` 文件里的页面 `head()` 导出提供类型安全包装。它返回 [`HeadConfig`](/docs/reference/api/types)。第一个参数获得 [`CloudContext`](/docs/reference/api/types) 类型，第二个参数通过泛型获得 props 类型。
 
 ```ts
 import { defineHandler, defineHead } from 'void';
@@ -250,6 +250,6 @@ export const head = defineHead<Props>((c, props) => {
 
 ```ts
 function defineHead<P = Record<string, unknown>>(
-  handler: (c: CloudContext, props: P) => HeadDescriptor | undefined,
-): (c: CloudContext, props: P) => HeadDescriptor | undefined;
+  handler: (c: CloudContext, props: P) => HeadConfig | undefined,
+): (c: CloudContext, props: P) => HeadConfig | undefined;
 ```

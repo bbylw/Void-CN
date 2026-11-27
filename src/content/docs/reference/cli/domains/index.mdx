@@ -19,7 +19,7 @@ void domain add <hostname> [--project <name>]
 void domain delete <hostname> [--project <name>]
 ```
 
-直连 Cloudflare 的项目会立即应用该变更。删除最后一个自定义域名时，会使用 `void cloudflare login` 得到的浏览器会话，或具备 Workers Scripts: Edit 权限的 API token。如果 Cloudflare 拒绝了变更，Void 会尝试恢复之前的域名配置，并报告恢复是否成功。
+直连 Cloudflare 的项目会立即应用该变更。删除最后一个自定义域名时，会使用 `void cloudflare login` 得到的浏览器会话，或具备 **Workers Editor** 与受影响 zone 的 **Workers Routes Write** 权限的 API token。如果 Cloudflare 拒绝了变更，Void 会尝试恢复之前的域名配置，并报告恢复是否成功。
 
 ## `void domain list`
 

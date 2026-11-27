@@ -89,6 +89,7 @@ interface VoidVueOptions {
     hoverDelay?: number; // 默认 75（毫秒）
     cacheFor?: number | string | [string, string]; // 默认 '30s'
   };
+  deployRecovery?: boolean; // 构建已不存在时重新加载标签页。默认 true
 }
 ```
 
@@ -145,6 +146,7 @@ interface VoidReactOptions {
     hoverDelay?: number; // 默认 75（毫秒）
     cacheFor?: number | string | [string, string]; // 默认 '30s'
   };
+  deployRecovery?: boolean; // 构建已不存在时重新加载标签页。默认 true
 }
 ```
 
@@ -228,6 +230,7 @@ interface VoidSvelteOptions {
     hoverDelay?: number; // 默认 75（毫秒）
     cacheFor?: number | string | [string, string]; // 默认 '30s'
   };
+  deployRecovery?: boolean; // 构建已不存在时重新加载标签页。默认 true
 }
 ```
 
@@ -282,6 +285,7 @@ interface VoidSolidOptions {
     hoverDelay?: number; // 默认 75（毫秒）
     cacheFor?: number | string | [string, string]; // 默认 '30s'
   };
+  deployRecovery?: boolean; // 构建已不存在时重新加载标签页。默认 true
 }
 ```
 

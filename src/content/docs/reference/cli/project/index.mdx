@@ -10,6 +10,7 @@ description: 把目录关联到托管项目，然后查看部署、日志、访�
 - Void 目标显示近期的托管部署；`[name]` 按 slug 查找项目，不给出时使用已关联的项目。
 - Cloudflare 目标列出 Worker Versions，标出当前生效的版本，并显示记录在案的迁移数量。这里不接受项目名，因为 Worker 名来自 `void.config.ts` 中的 `cloudflare.name`。
 - 所有者与管理员还会看到一条警告，说明平台无法完成[替换项目凭据](/docs/project-collaboration)。
+- 在开启了[安全审计](/docs/platform/administration/security-audits)的平台上，会有一行 `Security` 显示未处理的紧急问题数量，例如 `Security  2 urgent open · 3 leads`。扫描关闭时这一行不出现。
 
 ## `void project link [name]`
 
@@ -50,12 +51,65 @@ reader 可以查看项目但不能部署。collaborator 可以部署并管理部
 void project zero-trust status [--project <slug>]
 void project zero-trust protect [--project <slug>]
 void project zero-trust public [--project <slug>]
+void project zero-trust bypass --reason "<text>" [--yes] [--project <slug>]
 void project zero-trust reconcile [--project <slug>]
 ```
 
 项目选择依次使用 `--project`、`VOID_PROJECT`、已关联的项目。
 
 reader 可以查看状态。所有者或项目管理员可以保护项目、设为公开，或修复配置漂移。`public` 不会改变平台对未来项目的默认设置。部署与回滚会等待防护变更完成；如果被拒绝，在你重试之前，所有者或项目管理员可以运行 `void project zero-trust reconcile`。这些命令不适用于直连 Cloudflare 的部署。
+
+平台开启公开前扫描时，`public` 不会立即把项目设为公开。项目保持受保护，命令会打印原因与下一步该做什么。命令仍以成功状态退出，因为请求已经保存下来了。`status` 会显示待处理的请求与最近一次跳过记录：
+
+```text
+Public request: Waiting for a security scan of dpl_a3f0 before acme-web goes public. It stays protected by Zero Trust until the scan passes.
+Last bypass: Nov 17, by a project admin ("Launch today; scanner is down.")
+```
+
+请求可能正在等待扫描、被紧急问题阻塞（请解决它们，没有跳过这回事）、没有可用的扫描结果，或需要一次新的部署。再次运行 `public` 会请求一次新的扫描。`protect` 会取消请求并让项目保持受保护。配合 `--json` 时，被阻塞的请求会带着 `"held": true` 打印已保存的状态。
+
+`bypass` 跳过扫描并把项目设为公开。所有者或项目管理员可以在请求等待中、无结果或需要重新部署时运行它（平台管理员使用 `void platform security bypass`）。它需要一个最长 4000 字符的 `--reason`，除非传入 `--yes`，否则会请求确认；`--json` 与非交互 shell 必须加 `--yes`。每次跳过都会被记录，并通过邮件发给平台管理员。跳过永远不会绕过仍未处理的紧急问题：它会被拒绝，消息里会列出需要先解决的问题。配合 `--json` 时，拒绝会打印平台错误码，例如 `security public request has urgent findings`（问题列在 `blockers` 里），或 `public request closed`（有人把项目重新保护了，或请求已先完成）。参见[项目公开前扫描](/docs/platform/administration/security-audits)。
+
+## `void project security`
+
+在已开启安全审计的 Void 平台上，查看某个项目的安全审计问题：
+
+```sh
+void project security status
+void project security list [--urgent] [--state open|resolved|all] [--severity <level>] [--leads] [--format sarif]
+void project security show <F-id>
+void project security comment <F-id> "<text>"
+void project security resolve <F-id>... --reason fixed|false-positive|accepted-risk --comment "<text>"
+void project security reopen <F-id> --comment "<text>"
+void project security severity <F-id> <critical|high|medium|low|informational|scan> --comment "<text>"
+void project security scans [--limit <n>]
+void project security scan [--client-assets] [--yes]
+void project security check [<check-id>] [--yes] [--no-wait]
+void project security model [<id> | --default] [--accept-provider-notice]
+void project security budget [--usd <amount> | --off]
+void project security open
+```
+
+每条命令依次使用 `--project <slug>`、`VOID_PROJECT`、已关联的项目，并都支持 `--json`。
+
+| 命令                                                                       | 谁可以运行                                              |
+| -------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `status`、`list`、`open`                                                   | 任意项目成员。只读成员只能看到问题 id、严重程度与状态。 |
+| `show`                                                                     | 任意项目成员。协作成员及以上可以看到标题、文件与详情。  |
+| `comment`                                                                  | 协作成员、管理员与所有者。                              |
+| `resolve`、`reopen`、`severity`、`scan`、`model`（设置）、`budget`（设置） | 项目管理员与所有者。                                    |
+| `scans`、`check`、`budget`（查看）                                         | 协作成员、管理员与所有者。                              |
+
+- `resolve` 需要 `--reason`，以及最长 4000 字符的 `--comment`。传多个 id 可一次解决多个问题。
+- `severity` 改动一个未处理且已确认问题的严重程度，需要最长 4000 字符的 `--comment`。你设置的值此后就是所有人看到的值：后续扫描不会改动它，之后你若以 false-positive 或 accepted-risk 解决它，扫描报告更高严重程度也不会重新打开（但文件发生变更仍会）。把 critical 或 high 降到 medium 及以下，会像解决一样把它移出紧急计数，因此它不再阻塞公开请求。`scan` 会回到扫描报告的严重程度。leads 没有严重程度；已解决的问题必须重新打开后才能修改。
+- `list` 默认隐藏 leads，除非传入 `--leads`。`--format sarif` 会把列表打印为 [SARIF 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html) 文件，供代码扫描工具（例如 GitHub code scanning）使用：`void project security list --format sarif > void-security.sarif`。其中已解决的问题标记为已抑制。提示信息输出到 stderr。
+- 对第三方模型运行 `model` 会打印提供方声明。再次运行命令并加上 `--accept-provider-notice` 即表示接受。
+- `budget --usd` 不能超过平台上限。`--off` 会清除这个项目自己的额度。
+- `scan` 对线上部署做一次完整扫描。它会说明使用的模型与最多可能花费多少，然后先征求确认；`--json` 与非交互 shell 需要 `--yes`。每月的额度上限同样适用。`--client-assets` 还会检查客户端 bundle 的源码，从随它们一起部署的 source map 读取（`app.js` 旁边的 `app.js.map`，或 bundle 的 `sourceMappingURL`）。没有部署 source map 时只检查 bundle 本身。这会发送更多代码，因此花费可能更高。
+- `check` 在部署前扫描当前目录里的代码。它只发送 git 已跟踪的文件，并且是磁盘上当前的内容（包含尚未提交的修改）；未跟踪的文件、类密钥文件（`.env*`、密钥、`.npmrc`）、lockfile、二进制文件与媒体文件都留在你的机器上。它会列出要发送的内容、说明使用的模型（第三方模型会带上提供方声明）与最多可能的花费，然后先征求确认；`--json` 与非交互 shell 需要 `--yes`。最多 10,000 个文件、32 MB 代码；大仓库中请在应用所在目录运行。它和其他扫描一样在队列里等待，每月额度同样适用；除非传入 `--no-wait`，命令会等待结果。结果会列出发现的问题，但不会作为项目问题保存：它不会改动问题列表、邮件或公开请求。平台会保留 30 天；用 `void project security check <check-id>` 再次查看。检查结束时没有结果（例如模型拒绝了它），命令会失败。
+- `open` 会打印一个 15 分钟内有效的页面链接，在终端中运行时会用浏览器打开它。在页面上，成员可以做上面对应角色允许的事：评论、解决问题、选择模型、设置预算，以及跳过被阻塞的公开请求。
+
+在没有安全审计的平台上，这些命令会提示你请管理员升级。它们不适用于直连 Cloudflare 的部署。
 
 ## `void project token <create|list|renew|revoke>`
 

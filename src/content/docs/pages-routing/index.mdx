@@ -15,6 +15,8 @@ import Callout from '@/components/docs/Callout.astro';
 
 在空项目中，`void init` 可以帮你配置好页面模式。选择 Vite+ 或原生 Vite，然后选择 React、Vue、Svelte 或 Solid，以及一个数据库或静态起始模板。生成的应用会包含对应的 Vite 配置与页面文件。
 
+在 TypeScript 7 搭配 Vue 3.5 的默认编译器时，如果 `defineProps<T>()` 使用了从相对文件或包导入的类型，`_error.vue`、`_not-found.vue` 以及页面使用的普通组件都会编译失败。新的 Vue 起始模板默认使用 TypeScript 6，让这些导入能正常工作。已经使用 TypeScript 7 的项目请安装 `typescript@6`，或在组件里直接声明 props 类型。参见 [vuejs/core#15085](https://github.com/vuejs/core/pull/15085)。
+
 如果要手动添加页面模式，请与 `void` 一起安装对应的框架适配器：
 
 ```bash title="React"
@@ -123,6 +125,24 @@ export default defineConfig({
 ## 导航是如何工作的
 
 第一次请求会收到渲染好的 HTML。之后的导航会运行 loader 并更新页面，而不重新加载文档。表单提交会运行 action，然后刷新页面 props 或重定向。页面数据格式发生变化后，已打开的标签页会在下一次导航时重新加载文档。
+
+### 部署之后
+
+已打开的标签页会一直使用它加载的代码。如果它保持打开时你重新部署，下一次导航就会请求已经不存在的 chunk。
+
+Void 会从这种导航中恢复。标签页在每次页面请求里带上自己正在运行的构建；如果响应来自另一个构建，它就把目标页面当作文档加载，而不是渲染它。目标页面会保留查询串与 fragment，当前页面在加载开始前一直可见。
+
+以下情况都不会重新加载标签页：
+
+- 预取会丢弃响应，交给下一次导航决定。
+- 表单提交会保留它的响应，因此 action 不会执行两次。如果 action 重定向，目标页面按文档加载。
+- 失败的请求不会被当成部署。
+
+如果这次文档加载仍然拿到旧构建（例如 CDN 在多次部署之间缓存了 HTML），标签页会显示错误页而不是再次重新加载。请不要让共享缓存保存 HTML，或在部署时清除它。
+
+[`output: "static"`](/docs/ssg) 应用的预渲染页面以文件形式提供，不在此覆盖范围内：过期的标签页仍会落到自己的错误边界。
+
+恢复默认开启。在框架插件的选项里设置 `deployRecovery: false`，即可继续由你自己的[错误边界](/docs/pages-routing/errors)负责。
 
 要在某条特定路由退出服务端渲染的组件 HTML，从它配套的 `.server.ts` 中导出 `ssr = false`：
 

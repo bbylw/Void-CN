@@ -23,7 +23,7 @@ import Callout from '@/components/docs/Callout.astro';
 - 托管平台的那个 Cloudflare 账户里要有一个 Cloudflare Zero Trust 组织，并配好你打算使用的身份提供方与可复用的 Access 策略。至少选择一个按身份匹配人员的 Allow 策略。Void 会拒绝 Bypass 与 Service Auth 策略，以及允许 Everyone 或任意服务令牌的规则。
 - 该账户的一个 Cloudflare API 令牌，具备 **Access: Apps and Policies Write** 与 **Access: Organizations, Identity Providers, and Groups Read**。Void 把它与平台 runtime 令牌分开保存、加密存储，并且不再显示。
 - 账户中有空闲的 Access 应用额度。Cloudflare 的默认限额是每个账户 500 个。请先统计你在 Void 之外已经管理的应用数量，再加上 Void 需要的数量，具体见 [Void 创建的 Access 应用](#void-创建的-access-应用)。
-- 平台 API、代理与邮件网关的主机名必须位于项目应用域名之外。如果项目防护会覆盖到其中任何一个，配置会被拒绝。项目应用域名下的其它主机名同样会要求登录，只有 `void-platform-health.<你的域名>` 的 `/health` 路径例外：Void 为自身的健康检查保留它开放，并且绝不会从项目中提供这个名称。新项目无法使用这个名字；已经在使用它的项目，其余路径仍像其它项目一样，该保护的受保护、该公开的公开。
+- 平台 API、代理与邮件网关的主机名必须位于项目应用域名之外。如果项目防护会覆盖到其中任何一个，配置会被拒绝。项目应用域名下的其它主机名同样会要求登录，只有 `void-platform-health.<你的域名>` 上的 `/health` 及其下的路径例外：Void 为自身的健康检查保留这些路径开放，并由自己响应，绝不会从项目中提供。新项目无法使用这个名字；已经在使用它的项目，其它路径仍像其它项目一样，该保护的受保护、该公开的公开，但不能提供以 `/health` 开头的路径。
 
 ## 启用 Zero Trust
 
@@ -70,6 +70,12 @@ void project zero-trust reconcile
 安装管理员可以在管理后台的项目页面上做同样的事，或用 `void platform zero-trust project-status|project-protect|project-public|project-reconcile <project-id>`。
 
 部署与回滚会等待项目的防护变更完成。如果被拒绝，运行 `void project zero-trust status` 查看原因；由所有者或项目管理员先运行 `void project zero-trust reconcile` 再重试。一个受保护的项目最多可以有 100 个自定义域名。
+
+## 公开前扫描
+
+如果你开启了[项目公开前扫描](/docs/platform/administration/security-audits)，把受保护的项目设为公开不再立即生效。在对线上部署的扫描没有发现紧急问题之前，或在允许的人填写理由跳过扫描之前，项目保持受保护。请求等待期间部署仍然照常工作。
+
+开启该门禁时，`void platform zero-trust disable` 与仅公开的配置会被拒绝。请先用 `void platform security public-gate off` 关闭它。在管理后台中，**Disable** 与仅公开选项不可用，**Make project public** 会提示项目要等扫描通过后才会公开。
 
 ## 停用 Zero Trust
 

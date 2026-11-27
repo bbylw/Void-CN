@@ -57,6 +57,8 @@ void platform uninstall [id] --purge-resources
 
 `--purge-resources` 包含 `--purge-data` 的效果。它还会删除平台 Worker、队列、留在 dispatch namespace 中的应用 Worker、R2 bucket 及其对象、AI Gateway、平台 DNS 记录、Worker 路由与自定义域名，以及安装器创建的 Access 应用与服务令牌。计划会按删除顺序列出每一项资源，也会列出所有保留项。如果 Cloudflare 显示 AI Gateway 是在安装之后创建的（例如它被删除后又以同名重建），它会被保留并列出。
 
+开启[安全审计](/docs/platform/administration/security-audits)时，卸载还会在删除平台 Worker 之前（即使没有 `--purge-resources`）删除扫描器 Worker、它的容器应用、复制到账户容器镜像仓库里的扫描器镜像、扫描副本 namespace、它的 sandbox Worker，以及任何遗留的扫描副本。保存的扫描数据位于平台 R2 bucket 的 `security-scans/` 下，因此它会随 bucket 保留：`--purge-resources` 会删除它，否则请自行清空 bucket。删除项目会删除它的问题与扫描数据。属于另一个安装的扫描器对象会被保留，并在警告中列出。
+
 如果平台会发邮件，它先删除发信域名所在 zone 中那些把邮件送往平台 email gateway Worker 的 Email Routing 规则，并把此类 catch-all 规则重置为丢弃邮件。它会让 Email Routing 保持启用，并保留发信域名的 MX、SPF 与 DKIM 记录。
 
 它绝不会移除 zone、被接管的资源、外部 PostgreSQL、其他 Email Routing 设置、Analytics Engine dataset、你所选择的 Access 策略或身份提供方，也不会移除 API 令牌。之后请自行吊销你为平台创建的那些 API 令牌。

@@ -56,7 +56,7 @@ Content-Type: application/json
 
 把 `cron` 设置为任务导出的某个表达式。调用成功会返回 `{ "ok": true }`。
 
-该端点需要一个本地开发触发令牌。Void 会在开发服务器启动时打印一条可直接粘贴的 curl 命令。
+该端点需要一个本地开发触发令牌。Void 会在开发服务器启动时打印一条可直接粘贴的 curl 命令。在 `vp preview` 与 `vite preview` 中无法使用开发环境的触发器。
 
 ```bash
 curl -X POST http://localhost:5173/__void/scheduled \

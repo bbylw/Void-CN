@@ -11,8 +11,8 @@ description: 在 administrator 会话下创建与编辑平台的套餐及其限�
 
 ```sh
 void platform config plans show [plan-id]
-void platform config plans add <plan-id> --copy <existing-id> --name "Team"
-void platform config plans set <plan-id> [--name "Team"] [--file plan.json]
+void platform config plans add <plan-id> --copy <existing-id> --name "Team" [--security-cap <usd|none|inherit>]
+void platform config plans set <plan-id> [--name "Team"] [--file plan.json] [--security-cap <usd|none|inherit>]
 void platform config plans reset <builtin-plan-id>
 void platform config plans archive <plan-id>
 void platform config plans restore <plan-id>
@@ -25,7 +25,8 @@ void platform config plans sync
 
 ### 查看与管理套餐
 
-- `show` 报告限额、注册默认套餐、分配情况与待处理的更新。`show <plan-id>` 还包含该套餐的 AI 日志默认值。
+- `show` 报告限额、注册默认套餐、分配情况与待处理的更新。`show <plan-id>` 还包含该套餐的 AI 日志默认值与安全扫描额度。
+- `add` 或 `set` 上的 `--security-cap` 设置套餐内每个项目每月最多可花在[安全扫描](/docs/reference/cli/platform-security)上的金额：美元数额、`none` 表示不设上限，或 `inherit` 继承默认的项目额度。为单个项目设置的上限优先。`add` 会复制源套餐的额度。
 - `reset` 恢复内置套餐原本的限额与构建规格。
 - `archive` 停止新的分配，同时保留已有账户。归档当前默认套餐之前，请先另选一个注册默认套餐。
 - `remove` 在该套餐仍有账户、或它是注册默认套餐时，必须给出替代套餐。
@@ -42,6 +43,7 @@ void platform config plans sync
 | `buildInstanceType` | `standard-3` 或 `standard-4`                                         |
 | `allowShortSlugs`   | `true` 允许今后使用五个字符或更短的项目 slug；`false` 要求更长的名称 |
 | `aiLogging`         | `off`、`metadata` 或 `full`；`inherit` 会清除该套餐的覆盖设置        |
+| `securityCap`       | 每个项目每月的安全扫描额度：美元数额、`"none"` 或 `"inherit"`        |
 
 构建超时由平台设定上限为 60 分钟；`0` 表示使用该上限。存储配额不可编辑。修改 `allowShortSlugs` 会保留已有的 URL。受支持的限额与文件示例见[套餐与限额](/docs/platform/administration/plans)，日志模式见 [AI Gateway 日志](/docs/reference/cli/platform-users)。
 
