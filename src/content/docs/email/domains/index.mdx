@@ -13,7 +13,9 @@ description: 在 Void 平台上注册邮件域名，或在你自己的 Cloudflar
 void email domain add acme.com
 ```
 
-`add` 会打开一个 Cloudflare API token 模板，其中已选好邮件与 zone 相关权限。请再为账户添加 **Workers → Admin**，让 Void 能创建与删除邮件 ingress Worker。创建 token 之前，把它限制在所选账户与邮件 zone 上。CLI 接受打码后的粘贴内容或刚复制的 token，并让你确认这些限制。平台会加密这份凭据用于 zone 连接，因此共享同一个 zone 的项目不需要各自创建 ingress Worker。
+CLI 会打开一个 token 模板，其中已选好邮件与 zone 相关权限。请再添加 **Workers → Admin**，让 Void 能创建与删除接收邮件的 Worker。创建 token 之前，把它限制在你想要使用的 Cloudflare 账户与 zone 上。
+
+复制 token，或把它粘贴进打码的提示里，然后确认账户与 zone。平台会为该 zone 加密这份 token。使用同一个 zone 的项目会共用它的邮件 Worker。
 
 对于入站邮件，请使用没有现存邮件服务的 Cloudflare zone 顶点域名，例如 `example.com`。每个顶点域名只属于一个项目，而一个项目可以注册多个域名。已有的 MX 记录或指向别处的 catch-all 会阻止注册，以保护你现有的邮件服务。
 

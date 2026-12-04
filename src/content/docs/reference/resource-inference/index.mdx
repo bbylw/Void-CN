@@ -3,7 +3,7 @@ title: 资源推断
 description: Void 会识别代码用到的 Cloudflare 资源并开通对应的绑定，手动配置只是可选项。
 ---
 
-Void 在启动时扫描源文件，自动识别项目用到哪些 Cloudflare 资源。多数情况下无需任何手动配置：在代码里用某个资源，Void 就会为本地开发开通匹配的绑定。
+Void 会根据应用使用的导入与环境绑定来配置 Cloudflare 绑定。
 
 ## 识别出的绑定
 
@@ -13,17 +13,21 @@ Void 在启动时扫描源文件，自动识别项目用到哪些 Cloudflare 资
 | `KV`         | `KVNamespace`            | `import { kv } from "void/kv"`                                                                                                                           | `env.KV` 或 `c.env.KV`                                                       |
 | `STORAGE`    | `R2Bucket`               | `import { storage } from "void/storage"`                                                                                                                 | `env.STORAGE` 或 `c.env.STORAGE`                                             |
 | `AI`         | `Ai`                     | `import { ai } from "void/ai"`                                                                                                                           | `env.AI` 或 `c.env.AI`                                                       |
+| `BROWSER`    | `BrowserRun`             | `import { ImageResponse } from "void/image"`                                                                                                             | 不适用                                                                       |
 | `SANDBOX`    | Managed Sandbox 能力     | `import { getSandbox } from "void/sandbox"`                                                                                                              | `getSandbox()`；原生 Cloudflare 环境还会暴露 `env.SANDBOX` / `c.env.SANDBOX` |
 | Auth         | 无                       | `import { ... } from "void/auth"`，或从 `void/client` / `void/client/react` / `void/client/vue` / `void/client/svelte` / `void/client/solid` 导入 `auth` | 无                                                                           |
 | `QUEUE_*`    | `Queue`                  | `import { queues } from "void/queues"`                                                                                                                   | `env.QUEUE_*`                                                                |
 | `VOID_LIVE`  | `DurableObjectNamespace` | `import { defineLiveStream } from "void/live"`                                                                                                           | 不适用                                                                       |
 | 由文件名推导 | `DurableObjectNamespace` | `durable-objects/` 中默认导出 `defineDurableState()` 的模块                                                                                              | 不适用                                                                       |
+| `WORKFLOW_*` | `Workflow`               | 在 `workflows/` 的文件中默认导出 `defineWorkflow()` 或 `defineWorkflowEntrypoint()`                                                                      | 不适用                                                                       |
 
 从 `void/client` 或框架专用的客户端子路径（例如 `void/client/react`）导入 `auth` 这个 specifier 时，同样会触发 Auth 识别（只导入 `fetch` 则不会）。
 
 静态的下标访问，例如 `c.env['KV']`，以及解构出的属性，例如 `const { DB, KV: cache } = c.env`，也会被识别。对于在运行时才决定键名的情况，请使用[显式绑定覆盖](#显式绑定覆盖)。
 
 Durable state 由 `durable-objects/` 中的文件推导。例如 `durable-objects/shopping-cart.ts` 会创建 `SHOPPING_CART` 绑定，导出 `ShoppingCartDurableObject`，并记录它的迁移。见 [Durable State](/docs/durable-state)。
+
+例如，`workflows/publish-post.ts` 会为你提供 `WORKFLOW_PUBLISH_POST` 绑定，并导出 `PublishPostWorkflow` 类。Void 也会查看子目录。若不想让某个步骤辅助文件被识别为 Workflow，可以在文件名或目录名前加下划线。见 [Workflows](/docs/workflows)。
 
 ## 扫描的目录
 
@@ -64,6 +68,7 @@ Durable state 由 `durable-objects/` 中的文件推导。例如 `durable-object
 - **SSR 入口**，例如 `src/main.ssr.ts`，用于在渲染期间访问绑定的 SSR 应用
 - **应用源码**，即 `src/` 或你配置的 `sourceDir`，包括资源导入与 auth 导入
 - **`durable-objects/`**，在原生 Void 应用中会扫描其中带类型的 Durable Object state 模块
+- **`workflows/`**，在原生 Void 应用中查找 Workflow 定义
 
 ## 自定义扫描目录
 
@@ -78,6 +83,8 @@ Durable state 由 `durable-objects/` 中的文件推导。例如 `durable-object
 ```
 
 路径相对于项目根目录。设置 `inference.scanDirs` 后，它会完全替换默认目录。SSR 入口与应用源码的扫描仍然执行。
+
+如果你设置了 `scanDirs`，请把 `"workflows"` 加进去，这样 Void 才能找到 Workflow 及其步骤辅助文件内部使用的资源。
 
 ## 显式绑定覆盖
 

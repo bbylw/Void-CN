@@ -3,7 +3,7 @@ title: 接收邮件
 description: 用 email/ 中的处理器接收邮件。入站邮件仅在原生 Void 应用中可用。
 ---
 
-用顶层 `email/` 目录中的处理器接收邮件。入站处理器要求原生 Void 应用；框架以及 Node.js、Bun、Deno 构建不支持它。
+在 Cloudflare 上的原生 Void 应用中，请在顶层 `email/` 目录里创建入站邮件处理器。
 
 ```ts
 // email/_default.ts —— 任何未匹配收件人的兜底
@@ -59,7 +59,7 @@ email/
 
 第一个匹配上的模式胜出。在同一种形态内，字面标签优先于捕获标签——`support+vip@` 命中 `support+vip.ts`，其余任何 `support+…@` 命中 `support+[ticket].ts`。同一形态的处理器按字母顺序依次尝试。
 
-如果什么都没匹配上、也没有 `_default.ts`，控制权交还给 Cloudflare，发件人收到一封投递失败通知。`email/` 下的嵌套目录会被忽略——收件人是一个扁平字符串，不是路径。
+如果什么都没匹配上、也没有 `_default.ts`，控制权交还给 Cloudflare，发件人收到一封投递失败通知。请把处理器直接放在 `email/` 下。
 
 ## 带会话的回信
 

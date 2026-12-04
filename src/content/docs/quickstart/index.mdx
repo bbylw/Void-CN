@@ -6,6 +6,8 @@ description: 创建一个 Void 应用、在本地运行并部署上线。也可�
 import Callout from '@/components/docs/Callout.astro';
 import Steps from '@/components/docs/Steps.astro';
 
+我们来构建一个小应用，包含一个 `/api/hello` 路由，从浏览器调用它，然后部署上线。如果你已经有 Vite 应用，可以直接从[这里开始](#把-void-加入已有的-vite-项目)。
+
 ## 创建应用
 
 需要 Node.js 24.22+ 或 26.12+。在一个空目录中，安装 Void 并运行初始化：
@@ -36,13 +38,15 @@ vp add -D void
 vpx void init
 ```
 
-选择你的 UI 框架、起始模板与部署目标。Vite+ 是默认的构建工具。D1 是一个很好的首选数据库：它不需要单独运行数据库服务就能在本地工作。选择 Cloudflare 即可部署到你自己的账户，或者暂时跳过部署配置。
+选择你的 UI 框架、起始模板与部署目标。本示例中，如果你想要一个能在本地运行的数据库，请选择 D1。你可以现在连接 Cloudflare 账户，也可以等应用跑起来后再配置部署。
 
 <Callout type="tip" title="不需要全局安装 Vite+">
-  初始化流程会为你安装它，并保留你现有的包管理器配置与锁文件。
+  默认情况下，初始化流程会为项目安装 Vite+，并保留你现有的包管理器与锁文件。
 </Callout>
 
-使用 pnpm 时，`pnpm create void my-app` 会同时创建项目目录并配置原生的构建权限。
+使用 pnpm 时，`pnpm create void my-app` 可以一步创建项目目录并配置构建权限。
+
+如果 `pnpm add` 报 `ERR_PNPM_IGNORED_BUILDS`，请继续运行 `pnpm void init`。它会把所需权限写入 `pnpm-workspace.yaml`。
 
 ## 在本地运行
 
@@ -66,7 +70,7 @@ export const GET = defineHandler(() => {
 });
 ```
 
-访问 `http://localhost:5173/api/hello` 看看响应。在客户端代码中，用 Void 的类型化 fetch 调用它：
+打开 `http://localhost:5173/api/hello`。你应该会看到 `{"message":"Hello from Void"}`。现在从客户端代码调用同一个路由：
 
 ```ts
 import { fetch } from 'void/client';
@@ -74,7 +78,7 @@ import { fetch } from 'void/client';
 const { message } = await fetch('/api/hello');
 ```
 
-文件路径定义了 URL，处理器定义了响应类型。修改处理器中的 `message`，TypeScript 会用新的结构检查客户端。
+在编辑器中把鼠标悬停在 `message` 上。TypeScript 知道它是字符串，因为处理器返回的就是字符串。试着在处理器中把它改名为 `greeting`，TypeScript 会指出仍在读取 `message` 的客户端代码。
 
 <Callout type="info" title="数据库">
   数据库起始模板还包含 `db/schema.ts`。它的 Drizzle schema 定义了你的表与查询类型；Void

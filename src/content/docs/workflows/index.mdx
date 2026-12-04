@@ -1,0 +1,120 @@
+---
+title: Workflows
+description: 安排任务、重试单个步骤，并从 Void 路由启动 Cloudflare Workflows。
+---
+
+Workflow 可以在请求结束后继续运行。例如，路由可以安排一篇博客文章并立即返回 ID。Workflow 会等到发布时间，写入文章，并在写入失败时重试。
+
+## 定义 Workflow
+
+在 `workflows/publish-post.ts` 中默认导出 `defineWorkflow()`。下面的示例使用 Zod（`vp add zod`）接收调用方传入的时间戳字符串，并为 Workflow 提供 `Date`：
+
+```ts
+// workflows/publish-post.ts
+import { kv } from 'void/kv';
+import { defineWorkflow } from 'void/workflows';
+import { z } from 'zod';
+
+export default defineWorkflow({
+  params: z.object({
+    slug: z.string().min(1),
+    title: z.string().min(1),
+    publishAt: z.iso.datetime().transform((value) => new Date(value)),
+  }),
+  async run({ payload: post }, step) {
+    await step.sleepUntil('publication time', post.publishAt);
+    await step.do('publish post', () => kv.put(`posts:${post.slug}`, post.title));
+    return { slug: post.slug };
+  },
+});
+```
+
+`sleepUntil()` 会暂停实例。唤醒后，`step.do()` 把标题写入 KV。Cloudflare 会记住已完成的步骤，因此恢复该 Workflow 时会跳过已经成功的写入。重试选项参见 [Cloudflare 步骤 API](https://developers.cloudflare.com/workflows/build/workers-api/#workflowstep)。
+
+你可以使用与路由中相同的 [KV](/docs/kv) 和 [数据库](/docs/database) 辅助函数。如果某个步骤需要 D1 bookmark，请在每次尝试的第一次查询前调用 `setSession({ bookmark })`。
+
+## 从路由启动实例
+
+在路由中调用 `create()`，把文章安排在十分钟后发布：
+
+```ts
+// routes/api/publish.ts
+import { defineHandler } from 'void';
+import PublishPost from '../../workflows/publish-post.ts';
+
+export const POST = defineHandler(async () => {
+  const instance = await PublishPost.create({
+    params: {
+      slug: 'hello-void',
+      title: 'Hello, Void!',
+      publishAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+    },
+  });
+  return { id: instance.id };
+});
+```
+
+`POST /api/publish` 会返回实例 ID。要检查文章仍在等待还是已经发布，可以用 `await PublishPost.get(id)` 获取实例，并调用 `await instance.status()`。
+
+### 校验参数
+
+校验在实例启动时进行，包括从 Cloudflare 仪表盘或 REST API 启动的实例。非法的 `publishAt` 会让实例在休眠前以 `WorkflowParamsError` 失败。如果你希望端点对错误的日期返回 HTTP 400，请在调用 `create()` 前先在路由中校验请求。
+
+可以使用任何 [Standard Schema](https://standardschema.dev/) 校验器，包括 Zod、Valibot 或 ArkType。转换逻辑要保持确定性，因为 Cloudflare 在恢复实例时可能会再次运行入口点。如果只需要 TypeScript 层面的检查，可以省略 `params`，改用 `defineWorkflow<MyParams>()` 传入输入类型。
+
+### 批量启动
+
+当每篇文章有各自的参数或 ID 时，使用 `{ instances }`。要用相同输入启动多个实例时，使用 `{ count, params }`。两种形式都最多接受 100 个实例，并返回 `{ created, errors }`。请检查 `errors` 中 Cloudflare 无法创建的条目，每个错误都包含它在批次中的位置。[Workflow API 参考](/docs/reference/api/workflows#workflowapi)
+
+## 原生 Workflow 类
+
+如果你已经有一个继承 Cloudflare `WorkflowEntrypoint` 的类，可以保留它的 `run(event, step)` 实现。例如，如果你的类位于 `src/import-posts.ts`，请在 `workflows/import-posts.ts` 中注册它。
+
+```ts
+// workflows/import-posts.ts
+import { defineWorkflowEntrypoint } from 'void/workflows';
+import { ImportPosts } from '../src/import-posts.ts';
+
+export default defineWorkflowEntrypoint({ class: ImportPosts });
+```
+
+默认导出具有相同的 `create()`、`createBatch()` 和 `get()` 方法。TypeScript 会从该类的 `run` 方法读取 payload 类型。
+
+## 名称与绑定
+
+Void 会把 `workflows/publish-post.ts` 转换为 `WORKFLOW_PUBLISH_POST` 绑定和 `PublishPostWorkflow` 类。移动一个已部署的 Workflow 之前，请先运行 `void info`，并把建议的 `name` 复制到它的定义中。新实例和已有实例仍将属于同一个 Workflow。
+
+`workflows/` 要放在项目根目录，设置 `sourceDir` 时也是如此。像 `workflows/posts/publish.ts` 这样的路径会使用名称 `posts-publish`。给文件或目录加上 `_` 前缀，可以在 Workflow 旁边保留步骤辅助代码而不注册它们。在 CommonJS 项目中，Workflow 模块请使用 `.mts` 或 `.mjs`。如果你的 tsconfig 有显式的 `include` 列表，请加入 `workflows`。
+
+定义的 `name` 必须是包含 ASCII 字母或数字的静态字符串。直连 Cloudflare 部署会把 Workflow 命名为 `<worker-name>_publish-post`。若要使用账号范围内已有的 Workflow 名称，或在该目标上缩短超过 64 个字符的名称，请在绑定上设置名称。
+
+```ts
+// void.config.ts
+import { defineConfig } from 'void/config';
+
+export default defineConfig({
+  cloudflare: {
+    workflows: [
+      { binding: 'WORKFLOW_PUBLISH_POST', class_name: 'PublishPostWorkflow', name: 'publish-post' },
+    ],
+  },
+});
+```
+
+如果你的配置已经在 `cloudflare.exports` 中声明了该 Workflow，请使用生成的类名作为导出键。Void 会使用该导出中的名称与设置。
+
+## 部署到 Void 平台
+
+用 `void deploy --platform void` 部署应用。Void 会为项目中的每个定义分别创建 Workflow。两个项目可以使用相同的 Workflow 与实例名称。
+
+`cloudflare.workflows` 中的 Workflow 调度、并发、步骤上限和保留设置会在部署与回滚时生效。账号范围内的资源名称由平台选择。
+
+实例使用它首次运行时的活跃部署。在休眠、新部署或回滚之后，它会在同一个部署上恢复。项目的[计划](/docs/platform/administration/plans)决定了可以创建多少个 Workflow、可以在它们之间激活多少个周期性 cron 调度，以及可以同时运行多少个实例。超出容量的实例会等待。只发布静态站点时，运行 `void deploy --platform void --dir dist/client`。
+
+## 部署到 Cloudflare
+
+先在原生 Void 应用中本地运行 Workflow，然后用 `void deploy --platform cloudflare` 将其部署到你的 Cloudflare 账户。[Workers 免费版包含 Workflows](https://developers.cloudflare.com/workflows/reference/limits/)。
+
+周期性 Workflow 调度、超过 1,024 个步骤、并发高于 100，或默认保留时间超过 3 天，都需要 [Workers 付费版](https://dash.cloudflare.com/?to=/:account/workers/plans)。付费账户支持最多 25,000 个步骤和 30 天保留时间。要让已完成或失败的实例保留更久，请把 `default_retention.success_retention` 或 `default_retention.error_retention` 设置为 `"7 days"` 这样的时长或整数毫秒。使用付费设置时，你的 API token 需要 **Account Settings: Read** 来检查账户限制，以及 **Workers Scripts: Edit** 来发布。
+
+如果 Cloudflare 无法暂存 Workflow 的新增、重命名或删除，请检查变更并运行 `void deploy --platform cloudflare --atomic`。新版本会在 Void 检查就绪状态之前就接收流量。

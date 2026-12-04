@@ -5,13 +5,13 @@ description: Void 的路由处理器运行在 Hono 之上。当你的代码直�
 
 import Callout from '@/components/docs/Callout.astro';
 
-Void 的处理器运行在 [Hono](https://hono.dev) 上。Void 内部依赖 Hono，但如果你的应用直接从 `hono/*` 导入，请先把 `hono` 加到应用自己的依赖里。
+Void 的处理器运行在 [Hono](https://hono.dev) 上。要导入 Hono 的中间件与辅助函数，请把 `hono` 加到应用的依赖里。
 
 ```bash
 npm install hono
 ```
 
-一旦应用里装好了 `hono`，就可以直接使用内置中间件、辅助函数，以及第三方 Hono 包。
+Void 已经从 `void/html` 导出 [HTML 模板](/docs/reference/api/html)，并从 `void/jsx` 导出[路由处理器的 JSX](/docs/server-routing#jsx-处理器)。只有当你要直接使用 `hono/*` 导入时，才需要安装 Hono。
 
 ## 内置中间件
 
@@ -22,8 +22,16 @@ npm install hono
 import { cors } from 'hono/cors';
 import { defineMiddleware } from 'void';
 
-export default defineMiddleware(cors({ origin: 'https://example.com' }));
+const apiCors = cors({ origin: 'https://example.com' });
+
+export default defineMiddleware((c, next) =>
+  c.req.path.startsWith('/api/') ? apiCors(c, next) : next(),
+);
 ```
+
+当 `origin` 不是 `*` 时，`cors()` 会为它处理的每个响应加上 `Vary: Origin`，而[再验证](/docs/edge/revalidation)不会缓存因请求头而变化的响应，所以这里的中间件只对 `/api/` 下的路径生效。
+
+在开发与预览环境中，你的中间件同样会处理预检请求，和在生产环境一样。如果你启用了 Vite 的 [`server.cors`](https://vite.dev/config/server-options#server-cors)，Vite 会先响应预检。预览环境默认沿用该设置，除非你覆盖 [`preview.cors`](https://vite.dev/config/preview-options#preview-cors)。
 
 ```ts
 // routes/api/products.ts（按路由使用 cache）
@@ -45,15 +53,21 @@ export const GET = defineHandler(
 </Callout>
 
 ```ts
-// routes/api/webhooks/stripe.ts（按路由使用）
+// routes/api/webhooks/deploy.ts（按路由使用）
 import { bearerAuth } from 'hono/bearer-auth';
+import { timingSafeEqual } from 'hono/utils/buffer';
 import { defineHandler } from 'void';
+import { env } from 'void/env';
 
-export const POST = defineHandler(bearerAuth({ token: 'webhook-secret' }), async (c) => {
-  const body = await c.req.json();
-  return { received: true };
-});
+export const POST = defineHandler(
+  bearerAuth({ verifyToken: (token) => timingSafeEqual(token, env.DEPLOY_HOOK_TOKEN) }),
+  () => ({ received: true }),
+);
 ```
+
+在 [`env.ts`](/docs/env-vars) 中声明 `DEPLOY_HOOK_TOKEN`，再用 `void secret put` 设置它。像 Stripe 这类会对 webhook 请求签名的服务，则需要用 `c.req.text()` 取原始 body 来做签名校验。
+
+Cloudflare 会为接受压缩的客户端压缩响应，因此在 Cloudflare 上运行时，`hono/compress` 的 `compress()` 不会产生效果。使用 `node`、`bun` 或 `deno` 作为 [`target`](/docs/config) 时，它会像在普通 Hono 应用中一样压缩响应。
 
 ## 响应辅助函数
 
@@ -88,12 +102,15 @@ export const GET = defineHandler((c) => {
 任何 `hono/*` 或 `@hono/*` 包都可以用。先在应用里安装该包，然后直接使用：
 
 ```ts
-// middleware/01.rate-limit.ts
-import { rateLimiter } from 'hono-rate-limiter';
+// middleware/01.block-ai-bots.ts
+import { uaBlocker } from '@hono/ua-blocker';
+import { aiBots } from '@hono/ua-blocker/ai-bots';
 import { defineMiddleware } from 'void';
 
-export default defineMiddleware(rateLimiter({ windowMs: 60_000, limit: 100 }));
+export default defineMiddleware(uaBlocker({ blocklist: aiBots }));
 ```
+
+Workers 不允许在文件顶层使用定时器、随机值或 I/O。如果在创建中间件时用到了这些能力，有些包在开发环境能正常工作，但在预览与生产环境会失败，例如使用默认 store 的 `hono-rate-limiter`。要限制请求速率，可以把计数放在[持久状态](/docs/durable-state)里；在直连 Cloudflare 的部署中，也可以使用 [Workers Rate Limiting 绑定](/docs/type-safety#自定义绑定类型)。
 
 ## 工具函数
 
@@ -105,7 +122,7 @@ import { HTTPException } from 'hono/http-exception';
 throw new HTTPException(404, { message: 'User not found' });
 ```
 
-内置中间件的完整列表见 [Hono 文档](https://hono.dev/docs/middleware/builtin)。
+更多内置中间件与辅助函数见 [Hono 文档](https://hono.dev/docs#middleware-helpers)。
 
 ### 重定向
 

@@ -31,6 +31,8 @@ import Callout from '@/components/docs/Callout.astro';
 | --------------------------------- | ----------------------------------------------------------------------- |
 | `void deploy`                     | 构建并部署到已配置的平台                                                |
 | `void deploy --skip-migrations`   | 只部署代码，不应用应用或认证的 SQL 迁移                                 |
+| `void deploy --platform cloudflare --preview <name>` | 把静态站点或 SPA 部署到一个 Cloudflare Preview；生产环境不受影响 |
+| `void project preview delete <name> --platform cloudflare` | 删除一个 Cloudflare Preview                              |
 | `void prepare`                    | 生成 `.void` 产物，但不启动 Vite                                        |
 | `void info [--json]`              | 在迁移资源代码之前查看持久化资源的名称                                  |
 | `void gen model <name> [cols...]` | 生成 Drizzle 数据表与 API 路由的脚手架                                  |

@@ -100,16 +100,44 @@ void project security open
 | `resolve`、`reopen`、`severity`、`scan`、`model`（设置）、`budget`（设置） | 项目管理员与所有者。                                    |
 | `scans`、`check`、`budget`（查看）                                         | 协作成员、管理员与所有者。                              |
 
-- `resolve` 需要 `--reason`，以及最长 4000 字符的 `--comment`。传多个 id 可一次解决多个问题。
-- `severity` 改动一个未处理且已确认问题的严重程度，需要最长 4000 字符的 `--comment`。你设置的值此后就是所有人看到的值：后续扫描不会改动它，之后你若以 false-positive 或 accepted-risk 解决它，扫描报告更高严重程度也不会重新打开（但文件发生变更仍会）。把 critical 或 high 降到 medium 及以下，会像解决一样把它移出紧急计数，因此它不再阻塞公开请求。`scan` 会回到扫描报告的严重程度。leads 没有严重程度；已解决的问题必须重新打开后才能修改。
-- `list` 默认隐藏 leads，除非传入 `--leads`。`--format sarif` 会把列表打印为 [SARIF 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html) 文件，供代码扫描工具（例如 GitHub code scanning）使用：`void project security list --format sarif > void-security.sarif`。其中已解决的问题标记为已抑制。提示信息输出到 stderr。
-- 对第三方模型运行 `model` 会打印提供方声明。再次运行命令并加上 `--accept-provider-notice` 即表示接受。
-- `budget --usd` 不能超过平台上限。`--off` 会清除这个项目自己的额度。
-- `scan` 对线上部署做一次完整扫描。它会说明使用的模型与最多可能花费多少，然后先征求确认；`--json` 与非交互 shell 需要 `--yes`。每月的额度上限同样适用。`--client-assets` 还会检查客户端 bundle 的源码，从随它们一起部署的 source map 读取（`app.js` 旁边的 `app.js.map`，或 bundle 的 `sourceMappingURL`）。没有部署 source map 时只检查 bundle 本身。这会发送更多代码，因此花费可能更高。
-- `check` 在部署前扫描当前目录里的代码。它只发送 git 已跟踪的文件，并且是磁盘上当前的内容（包含尚未提交的修改）；未跟踪的文件、类密钥文件（`.env*`、密钥、`.npmrc`）、lockfile、二进制文件与媒体文件都留在你的机器上。它会列出要发送的内容、说明使用的模型（第三方模型会带上提供方声明）与最多可能的花费，然后先征求确认；`--json` 与非交互 shell 需要 `--yes`。最多 10,000 个文件、32 MB 代码；大仓库中请在应用所在目录运行。它和其他扫描一样在队列里等待，每月额度同样适用；除非传入 `--no-wait`，命令会等待结果。结果会列出发现的问题，但不会作为项目问题保存：它不会改动问题列表、邮件或公开请求。平台会保留 30 天；用 `void project security check <check-id>` 再次查看。检查结束时没有结果（例如模型拒绝了它），命令会失败。
-- `open` 会打印一个 15 分钟内有效的页面链接，在终端中运行时会用浏览器打开它。在页面上，成员可以做上面对应角色允许的事：评论、解决问题、选择模型、设置预算，以及跳过被阻塞的公开请求。
+### 审查问题
 
-在没有安全审计的平台上，这些命令会提示你请管理员升级。它们不适用于直连 Cloudflare 的部署。
+先列出紧急问题，再按 ID 打开其中一个：
+
+```sh
+void project security list --urgent
+void project security show F-12
+```
+
+用 `--leads` 可以包含尚未确认的线索。要把问题导出给代码扫描工具，请运行 `void project security list --format sarif > void-security.sarif`。[SARIF 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html) 文件会把已解决的问题标记为已抑制。CLI 的提示信息输出到 stderr。
+
+问题已修复时，请用 `resolve --reason fixed --comment "<改了什么>"`。可以一次解决多个 ID。对于未处理且已确认的问题，用 `severity` 调整评级。这两个命令都需要最长 4000 字符的注释。修改已解决问题的严重程度之前，请先重新打开它。
+
+你的严重程度覆盖会跨扫描保持。把 high 或 critical 降到 medium 及以下，会把该问题移出紧急计数，也不再占用公开请求。之后你若以误报或已接受风险解决它，受影响的文件发生变更仍可能重新打开它；仅凭后续扫描报告更高严重程度则不会。把严重程度设为 `scan` 即可重新采用扫描器的评级。
+
+### 检查本地变更或扫描部署
+
+在应用目录运行 `check`，在部署前审查代码。运行 `scan` 审查完整的线上部署。
+
+```sh
+void project security check
+void project security scan
+```
+
+两个命令都会在请求确认之前显示所用的模型与[单次扫描花费上限](/docs/platform/administration/security-audits#消费额度)。配合 `--json` 或在非交互 shell 中请传 `--yes`。每月额度上限同样适用。
+
+- **本地变更。** `check` 会列出将要发送的 Git 已跟踪文件，包括未提交的修改。未跟踪文件、类密钥文件（如 `.env*`、密钥与 `.npmrc`）、lockfile、二进制文件与媒体文件都留在本地。每次检查最多 10,000 个文件、32 MB。仓库较大时请在应用子目录中运行。
+- **线上部署。** 加 `--client-assets` 可以审查浏览器 bundle 的原始源码。请把 source map 与 bundle 一起部署（例如 `app.js.map`），或用 `sourceMappingURL` 引用它。没有 source map 时，Void 只审查 bundle。发送额外的代码可能提高花费。
+
+默认情况下 `check` 会等待结果。用 `--no-wait` 可以在检查排队时立即返回，之后用 `void project security check <check-id>` 在 30 天内查看结果。如果模型拒绝了检查，或检查结束时没有结果，命令会失败。本地检查不会更新项目的问题、发送通知邮件，也不会影响待处理的公开请求。
+
+### 项目设置与浏览器访问
+
+- 用 `model` 选择提供方。对第三方模型，请阅读声明，再用 `--accept-provider-notice` 重新运行命令。
+- 用 `budget --usd` 在平台上限之内设置额度。用 `--off` 清除项目自己的额度。
+- 用 `open` 获取一个 15 分钟内有效的浏览器链接，在终端中运行时还会打开该页面。页面会按你的项目角色决定可执行的评论、解决问题、修改模型与预算，以及[申请公开](#void-project-zero-trust)。
+
+这些命令需要 Void 平台开启安全审计。如果你的安装不支持，请让它的管理员升级。
 
 ## `void project token <create|list|renew|revoke>`
 
@@ -184,7 +212,7 @@ void project requests [--status <filter>] [--range <duration>]
 | `--status <filter>`  | 按状态码过滤：一个区间（`2xx`、`3xx`、`4xx`、`5xx`）或精确的三位数字（例如 `500`）。 | 无     |
 | `--range <duration>` | 往前回溯多久。格式：`<number><unit>`（m/h/d）。最大 7d。                             | `1h`   |
 
-输出每个请求一行（`HH:MM:SS METHOD STATUS TYPE DURATION`）。5xx 标红，4xx 标黄。注意：请求路径不会被记录，因此这个视图展示的是状态与类型而非 URL——对于确实到达 worker 的请求，需要逐 URL、逐条日志的细节时请用 `void project logs`。
+每行显示 `HH:MM:SS METHOD STATUS TYPE DURATION`。对于到达 Worker 的请求，请用 `void project logs` 查看 URL 级别的细节。
 
 示例：
 
@@ -208,7 +236,20 @@ void project rollback [deployId] [--platform cloudflare]
 
 对一次性的 Cloudflare 部署，回滚时请传 `--platform cloudflare`。
 
-数据库恢复与代码回滚是分开处理的。当较早的代码可能与当前 schema 不兼容时，Void 会请求确认。对 Cloudflare 上的 D1，请用 [`void db restore`](/docs/reference/cli/database) 配合部署期间打印的还原点。
+回滚 Worker 后，数据库会保持当前 schema。如果较早的代码可能期望不同的 schema，Void 会请你确认。如果还需要恢复 D1，请使用部署期间打印的还原点。见 [`void db restore`](/docs/reference/cli/database)。
+
+## `void project preview delete <name>`
+
+```
+void project preview delete <name> [--platform cloudflare]
+```
+
+删除一个 [Cloudflare Preview](/docs/reference/cli/deploy#void-deploy---platform-cloudflare---preview-name) 及其全部部署。请使用部署它时所用的 Worker 名称与账户。生产环境保持在线。
+
+- 退出码 0：预览已删除，或本来就不存在。清理任务可以重复运行多次。
+- 退出码 1：账户中找不到该 Worker，或 Cloudflare 返回了其他错误。
+
+除非项目已保存的平台是 Cloudflare，否则请传 `--platform cloudflare`。
 
 ## `void project cancel [deployId]`
 

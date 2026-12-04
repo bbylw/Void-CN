@@ -141,9 +141,7 @@ import { getAuth, getSession, getUser, requireAuth } from 'void/auth';
 
 ## 查询认证表
 
-要查询用户，或在自己的表里引用用户，请从 `@auth-schema` 导入 Void 生成的认证 schema。它导出 `userTable`、`sessionTable`、`accountTable`、`verificationTable`，以及 Better Auth 插件新增的表。和 `@schema` 一样，只要根 `tsconfig.json` 继承 `.void/tsconfig.json`，就无需任何额外配置。
-
-用 Drizzle 查询用户：
+要按注册时间从新到旧列出用户，请从 `@auth-schema` 导入 `userTable`，并按 `createdAt` 排序。只要根 `tsconfig.json` 继承 `.void/tsconfig.json`，该别名的工作方式就和 `@schema` 一样。
 
 ```ts
 import { userTable } from '@auth-schema';
@@ -154,7 +152,7 @@ export function listUsers() {
 }
 ```
 
-要让文章关联作者，引用 `userTable.id`：
+同一套 schema 还提供 `sessionTable`、`accountTable`、`verificationTable`，以及 Better Auth 插件新增的表。你也可以在自己的 schema 中使用它们。例如，通过引用 `userTable.id` 为每篇文章指定作者。
 
 ```ts
 import { userTable } from '@auth-schema';

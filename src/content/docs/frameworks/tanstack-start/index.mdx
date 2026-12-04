@@ -3,7 +3,7 @@ title: TanStack Start
 description: 在 TanStack Start 的 Vite 插件旁边加上 voidPlugin()，即可获得数据库、存储与部署能力，无需额外的 Cloudflare 适配器。
 ---
 
-在 [TanStack Start](https://tanstack.com/start/latest) 的 Vite 插件旁边加上 `voidPlugin()`，就能使用 Void 的数据库、存储与部署能力，不需要再配置单独的 Cloudflare 适配器。
+在 [TanStack Start](https://tanstack.com/start/latest) 的 Vite 插件旁边加上 `voidPlugin()`，就能使用 Void 的数据库、存储与部署能力。Void 已内置 Cloudflare 适配器。
 
 ## 接入步骤
 
@@ -40,17 +40,19 @@ export default defineConfig({
 ### 4. 部署
 
 ```bash
-void auth login
+void connect --platform cloudflare
 void deploy
 ```
 
+`void connect` 会让你登录 Cloudflare、询问使用哪个账户，并把它保存为部署目标。要改为部署到你们团队运行的 Void 平台，参见[部署](/docs/deployment)。
+
 ## 使用 Void 能力
 
-多数 [Void 平台能力](/docs/app-types)都可以在 TanStack Start 中使用。把它们用在 server function 里。
-
-Void 托管的认证暂不支持框架模式，目前请直接使用 Better Auth 官方的 TanStack Start 集成。
+在 server function 里使用 Void 资源。认证请使用你框架的 Better Auth 集成。
 
 ### 数据库
+
+要从 TanStack Start 组件中获取用户，请定义一个查询 `users` 表的 server function。
 
 ```tsx
 import { users } from '@schema';
@@ -64,7 +66,9 @@ const getUsers = createServerFn().handler(async () => {
 
 ### 其他资源
 
-在服务端代码中使用 [KV](/docs/kv)、[对象存储](/docs/storage) 与 [AI](/docs/ai)，导入方式和 Void 应用完全相同。在 `crons/` 中添加 [cron 任务](/docs/jobs)，在 `queues/` 中添加[队列消费者](/docs/queues)。
+KV、存储、AI、cron 任务与队列等能力参见[支持的资源与后台任务](/docs/frameworks#能力与限制)。
+
+要在本地运行队列消费者，请启动开发服务器并使用[手动队列触发](/docs/queues#本地开发)，传入开发服务器的端口与 `.void/dev-trigger-token` 中的令牌。在开发或预览环境中调用 `send()` 会接受消息，但不会运行消费者。预览会从你的项目中读取 `queues/` 与 `env.ts`，所以请让两者保持构建应用时的状态。
 
 ### 环境变量
 

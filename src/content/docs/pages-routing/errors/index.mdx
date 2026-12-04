@@ -87,9 +87,7 @@ export const loader = defineHandler((c) => c.notFound());
 
 ## HTTP 异常
 
-抛出 `HTTPException` 可以显示特定错误。Void 会在错误组件所在目录及其上层目录的页面布局里渲染被选中的 `_error`，包括这些位置上的具名布局；更深的布局会被丢弃。`layout = false` 时错误组件单独渲染。想保留某个板块的导航，请[在该板块里放一个 `_error`](#嵌套错误)。
-
-账号被停用时可以返回 `403` 并附上说明：
+如果被停用的用户访问账号页面，你可以解释为什么他们无法打开。请从 loader 抛出 `HTTPException`，带上你希望他们看到的状态码与消息：
 
 ```ts title="pages/account.server.ts"
 import { HTTPException } from 'hono/http-exception';
@@ -108,11 +106,29 @@ export const loader = defineHandler(() => {
 
 如果你想在保留页面正常 props 的同时带上错误状态，改用 [`c.status()`](/docs/pages-routing/loaders)。
 
+Void 会在 `_error` 文件所在及上层目录的布局中渲染错误，包括具名布局。`layout = false` 时错误单独渲染。想保留某个板块的导航可见，请在该板块里放一个 `_error`。
+
 ## 嵌套错误
 
 把错误组件放进子目录，即可自定义那一段区域的展示。Void 使用最近的一个，并保留它周围的布局。如果某个布局本身失败，就由该布局之外的错误组件处理；如果错误组件自己也失败，Void 会尝试更外层的，最后使用内置的错误页。
 
-这些边界组件没有 `.server` 配套文件、没有 action，也没有自己的 `layout` 导出。它们不是路由：`/error` 与 `/not-found` 仍然可以作为普通页面使用。`.dev` 与 `.prod` 变体的行为与其他页面组件一致。
+边界组件不定义路由，因此 `/error` 与 `/not-found` 仍可作为普通页面使用。它们支持 `.dev` 与 `.prod` 变体，但没有 loader、action 或 `layout` 导出。
+
+## 页面标题
+
+从 `_error.server.ts` 或 `_not-found.server.ts` 导出 [`head()`](/docs/pages-routing/head)，为错误页设置自己的标题。它收到的 `error` 与组件相同：
+
+```ts
+// pages/_error.server.ts（或 pages/_not-found.server.ts）
+import { defineHead } from 'void/handler';
+import type { ErrorPageProps } from 'void/pages';
+
+export const head = defineHead<ErrorPageProps>((c, { error }) => ({
+  title: error.status === 404 ? 'Page not found' : 'Something went wrong',
+}));
+```
+
+配套文件可以只导出 `head()`。如果它抛错或没有 `title`，Void 会使用 `Not Found` 或 `Internal Server Error`。无论哪种情况，你的[页面标题模板](/docs/pages-routing/head#页面标题模板)都会生效。
 
 ## 恢复
 

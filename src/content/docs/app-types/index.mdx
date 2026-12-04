@@ -3,14 +3,11 @@ title: 支持的应用类型
 description: Void 支持三类应用：Void 应用、元框架应用与预构建的静态站点。类型会自动检测，也可以显式指定。
 ---
 
-import Callout from '@/components/docs/Callout.astro';
 import ApiTable from '@/components/docs/ApiTable.astro';
 
-- **Void 应用**：由 Void 框架层驱动的 Vite 应用，包含 [API 路由](/docs/server-routing)、[页面模式](/docs/pages-routing)、[认证](/docs/auth)、[定时任务](/docs/jobs)与[队列](/docs/queues)。
-- **元框架**：TanStack Start、React Router、SvelteKit、Nuxt 与 Astro。
-- **静态站点**：SPA、使用 VitePress 等工具构建的站点，或任何一个存放静态文件的目录。
+如果你从基于文件的路由与页面开始，请构建 [Void 应用](#void-应用)。如果你已经在使用基于 Vite 的框架，可以保留它的路由并添加[框架集成](#元框架)。如果站点构建产物是一个包含 HTML、CSS 与 JavaScript 的目录，你可以直接[部署这些文件](#预构建的静态站点)。
 
-应用类型会从项目结构自动推断，你也可以在 `void.config.ts` 中显式设置。
+Void 会从项目中检测应用类型，你也可以在 [`void.config.ts`](/docs/config) 中设置。
 
 ## Void 应用
 
@@ -37,32 +34,17 @@ vite.config.ts
 void.config.ts
 ```
 
-Void 提供 API 路由、页面渲染与可选的自定义 SSR，并同时分发静态资源。D1、KV、R2 之类的资源会从你的代码中推断出来，并在部署时开通。
+D1、KV、R2 之类的资源会从你的代码中[推断出来](/docs/reference/resource-inference)，并在部署时开通。
 
 Void 应用也可以使用 `output: 'static'` 在构建期预渲染所有页面。这样你会得到一个可以部署到任意位置的纯静态站点，不需要 Cloudflare Worker。
 
 ## 元框架
 
-Void 可以用 `void deploy` 部署基于 Vite 的元框架应用。框架负责路由与 SSR，Void 负责绑定推断、带类型的数据库查询、迁移与部署。
-
-| 框架            | 通过哪个依赖识别        | 集成文档                                 |
-| --------------- | ----------------------- | ---------------------------------------- |
-| TanStack Start  | `@tanstack/react-start` | [查看](/docs/frameworks#tanstack-start)  |
-| React Router v7 | `@react-router/dev`     | [查看](/docs/frameworks#react-router-v7) |
-| SvelteKit       | `@sveltejs/kit`         | [查看](/docs/frameworks#sveltekit)       |
-| Nuxt            | `nuxt`                  | [查看](/docs/frameworks#nuxt)            |
-| Analog          | `@analogjs/platform`    | [查看](/docs/frameworks#analog)          |
-| Astro           | `astro`                 | [查看](/docs/frameworks#astro)           |
-
-把 `voidPlugin()` 加进框架的 Vite 配置，即可获得绑定推断、带类型的数据库代码生成、迁移管理、定时任务、队列与缓存。
-
-<Callout type="warn" title="框架模式下不支持 Void 托管的认证">
-  请改用 Better Auth 针对你的框架的官方集成。
-</Callout>
+保留框架自己的路由与渲染。添加 `voidPlugin()` 以获得资源绑定、带类型的数据库查询、迁移与部署能力。请按照 [TanStack Start](/docs/frameworks/tanstack-start)、[React Router](/docs/frameworks/react-router)、[SvelteKit](/docs/frameworks/sveltekit)、[Nuxt](/docs/frameworks/nuxt)、[Analog](/docs/frameworks/analog) 或 [Astro](/docs/frameworks/astro) 的集成指南操作。背景任务、缓存与认证的支持情况见[功能支持](/docs/frameworks#能力与限制)。
 
 ## 预构建的静态站点
 
-任何能产出静态文件的项目都可以部署，无论是 SPA、静态站点生成器，还是一个纯目录。Void 会分发这些资源，不需要任何应用代码。
+用 `void deploy --dir <path>` 部署一个包含静态文件的目录。
 
 - **SPA**（客户端单页应用）：对于没有对应文件的路径返回 `index.html` 且状态为 200，因此客户端路由开箱即用。在 Void 平台上，带哈希的资源目录（`/assets/`）下的缺失文件则返回 404。当 `vite` 是依赖且不存在后端文件时会被识别。
 - **静态站点**（VitePress、Docusaurus 等静态站点生成器，或任何预构建目录）：为每个页面产出独立的 HTML 文件。当已知的 SSG 是依赖，或使用 `--dir` 参数时会被识别。
@@ -73,8 +55,6 @@ Void 可以用 `void deploy` 部署基于 Vite 的元框架应用。框架负责
 2. 嵌套的 index（`/about` → `about/index.html`）
 3. 存在时返回 404 状态的 `404.html`
 4. 普通的 404 响应
-
-运行 `void deploy` 或 `void deploy --dir <path>` 即可直接上传静态文件。资源会从边缘节点分发，并自动缓存。
 
 ## 给静态站点加后端
 
@@ -104,7 +84,7 @@ export default defineConfig({
 });
 ```
 
-`vitepress build` 先产出站点，然后 `vite build` 把 `publicDir` 复制到 `dist/client` 并输出 Worker 到 `dist/ssr`。把 `voidPlugin()` 只保留在根 `vite.config.ts` 中，不要放进生成器自己的配置（例如 `.vitepress/config.ts`）。
+只在根 `vite.config.ts` 中添加 `voidPlugin()`。
 
 Worker 会处理未匹配的请求。把 `routing.notFound` 设为生成器的 404 页面：
 

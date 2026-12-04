@@ -3,7 +3,7 @@ title: Nuxt
 description: 在 Nuxt 应用里接入 Void，获得资源探测、带类型的数据库查询、迁移与部署能力。
 ---
 
-把 Void 用在 [Nuxt](https://nuxt.com/) 应用里，可以获得资源探测、带类型的数据库查询以及迁移能力。Nuxt 保留自己的构建流程和 Cloudflare 集成，Void 则接入它的 Vite 配置。
+把 Void 用在 [Nuxt](https://nuxt.com/) 应用里，可以获得资源探测、带类型的数据库查询以及迁移能力。
 
 ## 接入步骤
 
@@ -19,8 +19,6 @@ cd my-app
 ```bash
 npm install -D void
 ```
-
-Void 自带 Nuxt 开发期 platform 代理所使用的 Cloudflare 工具链。
 
 ### 3. 配置 `nuxt.config.ts`
 
@@ -45,13 +43,11 @@ export default defineNuxtConfig({
 });
 ```
 
-`void/nitro` 模块让 Nuxt 的 server route 能够使用你应用里的 `void/db` 与 `@schema`。顶层的 `alias` 让 `nuxi typecheck` 能解析 `@schema`，因为 Nuxt 也会用应用的类型检查 server route。`cloudflare.dev` 把 Void 生成的 Cloudflare 配置中的绑定交给开发服务器；当 `compatibilityDate` 不早于 `2025-07-15` 时，Nuxt 在开发阶段就会使用它。
+使用 `void/nitro` 让 server route 能访问 `void/db` 与 `@schema`。为 `nuxi typecheck` 保留顶层的 `@schema` alias。要在本地使用 Cloudflare 绑定，Nuxt 要求 `compatibilityDate` 不早于 `2025-07-15`。
 
-数据库模块同时支持 Nitro 2 与 Nitro 3 预览版。请按你的 Nuxt 版本选用对应的 Cloudflare 开发配置；Nitro 3 使用自己的 Worker runner。
+Nitro 2 与 Nitro 3 预览版请按你的 Nuxt 版本选用对应的 Cloudflare 开发配置。
 
 ### 4. 创建 `void.config.ts`
-
-Void 会生成 Nuxt 开发运行时所使用的 Cloudflare 配置：
 
 ```ts
 import { defineConfig } from 'void/config';
@@ -68,17 +64,19 @@ export default defineConfig({
 ### 5. 部署
 
 ```bash
-void auth login
+void connect --platform cloudflare
 void deploy
 ```
 
+`void connect` 会让你登录 Cloudflare、询问使用哪个账户，并把它保存为部署目标。要改为部署到你们团队运行的 Void 平台，参见[部署](/docs/deployment)。
+
 ## 使用 Void 能力
 
-多数 [Void 平台能力](/docs/app-types)都可以在 Nuxt 中使用。把它们用在 server route、API 处理器与中间件里。
-
-Void 托管的认证暂不支持框架模式，目前请直接使用 Better Auth 官方的 Nuxt 集成。
+在 server route 与中间件里使用 Void 资源。认证请使用你框架的 Better Auth 集成。
 
 ### 数据库
+
+要在 `/api/users` 提供用户列表，请在 Nuxt server route 中查询 `users` 表。
 
 ```ts
 // server/api/users.get.ts
@@ -92,13 +90,13 @@ export default defineEventHandler(async () => {
 
 ### 其他资源
 
-在服务端代码中使用 [KV](/docs/kv)、[对象存储](/docs/storage) 与 [AI](/docs/ai)，导入方式和 Void 应用完全相同。在 `crons/` 中添加 [cron 任务](/docs/jobs)，在 `queues/` 中添加[队列消费者](/docs/queues)。
+KV、存储、AI、cron 任务与队列等能力参见[支持的资源与后台任务](/docs/frameworks#能力与限制)。
 
 ### 环境变量
 
 在 `env.ts` 中声明变量，用 `import { env } from "void/env"` 读取。本地取值、生产密钥以及公开的 `VITE_*` 值参见[环境变量](/docs/env-vars)。
 
-访问环境变量时，`void/env` 取代 `useRuntimeConfig()` 和 `event.context.cloudflare.env`。需要直接访问原始绑定（D1、KV、R2 等）时继续用 `event.context.cloudflare.env`；需要 env 之外的运行时配置时继续用 `useRuntimeConfig()`。
+其他 Nuxt 运行时配置请使用 `useRuntimeConfig()`。
 
 ## 直接访问绑定
 

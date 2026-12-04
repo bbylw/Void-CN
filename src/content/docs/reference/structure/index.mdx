@@ -16,6 +16,7 @@ Void 应用用基于文件的约定定义路由、页面、中间件等。所有
 ├── queues/              异步队列消费者
 ├── email/               收件邮件处理器
 ├── durable-objects/     Durable State 模块
+├── workflows/           以持久步骤运行的任务
 ├── src/                 共享的应用代码
 ├── public/              静态资源（原样提供服务）
 ├── .void/               自动生成（已 gitignore）
@@ -121,6 +122,10 @@ D1、PostgreSQL 或 MySQL 的 [Drizzle schema](/docs/database) 与 SQL 迁移。
 ## `durable-objects/`
 
 [Durable State](/docs/durable-state) 模块。每个文件默认导出一个 `defineDurableState()` 定义。
+
+## `workflows/`
+
+即使应用其余代码放在 `src/` 中，`workflows/` 也应保留在项目根目录。每个 Workflow 文件默认导出 `defineWorkflow()`，也可以使用 `defineWorkflowEntrypoint()` 来写原生 Cloudflare 类。见 [Workflows 指南](/docs/workflows)。
 
 ## `src/`
 

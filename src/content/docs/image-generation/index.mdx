@@ -1,0 +1,140 @@
+---
+title: 图片生成
+description: 在路由处理器中用 HTML 或 JSX 生成 PNG。
+---
+
+从路由返回 `ImageResponse`，即可用 HTML 和 CSS 绘制 PNG。
+
+## 绘制徽章
+
+从 URL 中读取徽章文字，并放入 `html` 模板：
+
+```ts
+// routes/badge.png.ts
+import { defineHandler } from 'void';
+import { html } from 'void/html';
+import { ImageResponse } from 'void/image';
+
+export const GET = defineHandler((c) => {
+  const label = c.req.query('label') ?? 'Built with Void';
+  return new ImageResponse(
+    html`<div style="padding: 12px; background: #0f172a; color: white; font-size: 28px">
+      ${label}
+    </div>`,
+    { width: 320, height: 64 },
+  );
+});
+```
+
+打开 `/badge.png?label=Preview`，就会看到一个 320 × 64、写着“Preview”的徽章。[`html` 标签](/docs/reference/api/html)会转义文字，因此 `<Preview>` 这样的内容会原样显示。若要生成社交预览图，请使用 [`OgImageResponse`](/docs/og-images)，它会采用标准的 1200 × 630 尺寸。
+
+## 用 JSX 渲染
+
+要用 Hono JSX 绘制 favicon，请在 `.tsx` 路由顶部添加 `/** @jsxImportSource void/jsx */`。它可以与 React、Vue、Svelte 或 Solid 应用共存，不会改变页面的渲染方式。
+
+```tsx
+/** @jsxImportSource void/jsx */
+// routes/favicon.png.tsx
+import { ImageResponse } from 'void/image';
+
+export const GET = () =>
+  new ImageResponse(
+    <div style={{ background: '#0f172a', color: 'white', fontSize: 48, textAlign: 'center' }}>
+      V
+    </div>,
+    { width: 64, height: 64 },
+  );
+```
+
+要让所有 `.tsx` 文件都使用 Hono JSX，请在 [TypeScript 与 Vite 配置](/docs/server-routing#jsx-处理器)中设置 `jsxImportSource`。图片路由接受 Hono 元素与 `html` 模板，包括异步模板。可以用 `ImageInput` 为共享的卡片内容标注类型。
+
+## 图片在哪里渲染
+
+Void 在开发、预览和[预渲染](/docs/edge/prerendering)时使用本地 Chromium。导入 `void/image` 会为部署添加一个名为 `BROWSER` 的 Browser Run 绑定。
+
+- **你自己的 Cloudflare 账户：** `void deploy --platform cloudflare` 会使用你账户的 [Browser Run 配额](https://developers.cloudflare.com/browser-run/limits/)。[Quick Actions](https://developers.cloudflare.com/browser-run/quick-actions/)要求 Worker 兼容日期不低于 `2026-03-24`。如果你的应用固定了更早的日期，请更新 `void.config.ts` 中的 `worker.compatibility_date`。
+- **Void 平台：** 每次渲染都会计入你账户的[每月浏览器时长](/docs/platform/administration/plans)，以及应用的请求速率。该绑定在默认浏览器上支持 Quick Actions，但 `json` 除外。要使用 Browser Sessions，请部署到你自己的 Cloudflare 账户。如果平台早于 Browser Run 支持，请在部署前让管理员升级。
+
+要在开发时针对你的 Cloudflare 账户测试，请运行 `void connect --platform cloudflare` 并设置 `remote: true`：
+
+```ts
+// void.config.ts
+import { defineConfig } from 'void/config';
+
+export default defineConfig({
+  cloudflare: { browser: { binding: 'BROWSER', remote: true } },
+});
+```
+
+## 等待渲染完成
+
+需要 PNG 字节时（例如把徽章保存到存储，或在渲染失败时返回兜底内容），请使用 `renderImage()`：
+
+```ts
+import { html } from 'void/html';
+import { renderImage } from 'void/image';
+
+export function renderBadge(label: string) {
+  return renderImage(html`<strong>${label}</strong>`, { width: 320, height: 64 });
+}
+```
+
+在处理器中调用 `await renderBadge(label)`，就能在发送响应头之前捕获渲染错误。`ImageResponse` 会在读取 response body 时开始渲染，也就是处理器返回之后。在 Void 处理器或 Pages action 中，从 `void/limits` 抛出的未捕获 `UsageLimit` 会返回 HTTP 429。平台速率限制会附带 `retryAt`。每月配额会在下一个计费周期重置。
+
+## 选项
+
+共享选项类型可以从 `void/image` 导入 `RenderImageOptions` 或 `ImageResponseOptions`。
+
+| 选项                              | 行为                                                                     |
+| --------------------------------- | ------------------------------------------------------------------------ |
+| `width`、`height`                 | 必需的图片尺寸（像素），使用正整数。                                     |
+| `font`、`fonts`                   | 选择字体族或兜底字体栈，并提供自定义字体。参见[字体](#fonts)。           |
+| `lang`                            | 设置文档语言，例如 `'ja'`。                                              |
+| `debug`                           | 设为 `true` 时为每个元素描边。                                           |
+| `status`、`statusText`、`headers` | `ImageResponse` 的 HTTP 选项。内容类型默认为 `image/png`。               |
+
+### CSS 与图片
+
+使用内联 CSS 或 `<style>` 块。浏览器不会执行 JavaScript。图片请使用公开的 HTTPS URL 或 data URL。如果请求提供了图片 URL，请确认它指向你信任的来源。
+
+## 字体
+
+文本默认使用 Roboto。可以选择一个[预装字体族](https://developers.cloudflare.com/browser-run/reference/supported-fonts/)，或以字节（`ArrayBuffer` 或 `Uint8Array`）或 HTTPS URL 的方式提供字体文件。把 `font` 设置为给该字体指定的名称：
+
+```ts
+import { html } from 'void/html';
+import { ImageResponse } from 'void/image';
+
+export function brandBadge(label: string) {
+  return new ImageResponse(html`<strong>${label}</strong>`, {
+    width: 320,
+    height: 64,
+    fonts: [{ name: 'Brand', data: { url: 'https://example.com/fonts/brand.woff2' } }],
+    font: ['Brand', 'Roboto', 'sans-serif'],
+  });
+}
+```
+
+如果使用 Google Fonts，请使用字体文件 URL。单一字重请设置 `weight`（1–1000），可变字体可以省略。斜体请使用 `style: 'italic'`。Emoji 使用浏览器的系统字体。
+
+## 缓存生成的图片
+
+`ImageResponse` 把缓存交给路由处理。要让徽章在边缘缓存一天，并为每个标签保留单独的图片，请把该路由及其查询参数加入[重验证设置](/docs/edge/revalidation)：
+
+```ts
+// void.config.ts
+import { defineConfig } from 'void/config';
+
+export default defineConfig({
+  routing: {
+    revalidate: { '/badge.png': 86400 },
+    revalidateQueryAllowlist: { '/badge.png': ['label'] },
+  },
+});
+```
+
+Void 会跳过 `/api` 下的路径。对于随查询参数变化的图片，请像上面那样列出该参数，或把值放进路径。
+
+## 第三方渲染器
+
+传入 `renderer` 可以使用其他后端，例如 [void-image-takumi](https://github.com/yangshun/void-image-takumi)，它无需浏览器即可渲染。如果应用中的所有图片都使用第三方渲染器，请把 [`inference.bindings.browser`](/docs/config#inferencebindings) 设为 `false`，从而不引入 Browser Run 绑定。

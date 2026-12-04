@@ -15,7 +15,7 @@ description: 在 void.config.ts 中设置 static 输出模式，在构建期预�
 
 - 页面默认为 `prerender = true`，并作为 HTML 文件写入 `dist/client/`。
 - 想退出预渲染，在页面的 `.server.ts` 中写 `export const prerender = false`，该页面会在请求时进行服务端渲染。
-- 没有 `getPrerenderPaths()` 的动态页面不会被隐式预渲染（构建期无法知道这些路径）。
+- 对于动态页面，请导出 `getPrerenderPaths()` 来选择要预渲染的 URL。
 - 构建产物是自包含的，既可以直连部署到 Cloudflare，也可以自托管或用 `void deploy` 部署。
 
 ## 尾部斜杠与目录索引

@@ -10,9 +10,9 @@ void info
 void info --json
 ```
 
-逐条列出每个 Durable State 与 WebSocket 定义的来源文件、推断出的或显式声明的名称、Worker 类与绑定。JSON 输出里 WebSocket 条目还会带上它的路由。该命令在本地运行，不需要登录、不发起网络请求，也不会生成文件。
+逐条列出每个 Durable State、WebSocket 与 Workflow 的来源文件、资源名、Worker 类与绑定。`void info` 可离线运行。JSON 输出还会带上每个 WebSocket 的路由。
 
-在移动一个已部署的定义之前，把提示的 `name` 抄进 `defineDurableState()`、`defineRoom()` 或 `defineWebSocket()`。移动文件之后保留这个名字，资源才能延续。迁移流程（包括 WebSocket 参数重命名）见 [Durable State](/docs/durable-state) 与 [WebSockets](/docs/websockets)。
+在移动一个已部署的定义之前，把提示的 `name` 抄进它对应的 helper，这样新文件仍使用同一个资源。迁移流程见 [Durable State](/docs/durable-state#重命名文件同时保留状态)、[移动 WebSocket 路由并重命名参数](/docs/websockets)与 [Workflow 名称](/docs/workflows#名称与绑定)。
 
 `void.lock.json` 中记录了、但已找不到对应定义的资源会单独列出。只有在确认那是你要移动的资源之后，才采用提示的名字。如果 Void 给不出建议名字，请先恢复它原来的源文件，检查过之后再移动。
 
@@ -31,7 +31,7 @@ void init [--tsconfig] [--github] [--git | --no-git]
           [--toolchain <name>] [--framework <name>] [--starter <name>] [--deploy <target>]
 ```
 
-为一个新项目或已有的 Void 项目做初始化配置。在空目录里，可以选择 Vite+ 或 Vite、一个框架，以及 D1、PostgreSQL、MySQL 或 Static Pages 起手模板。新应用的 `void.config.ts` 会开启 [`routing.typedRoutes`](/docs/config)。
+在空目录里运行 `void init`，选择工具链、框架、起手模板与部署目标。新应用会开启[类型化路由](/docs/config)。在 CommonJS 包中，Void 会写入 `vite.config.mts`，并使用 `env.mts` 作为推断的环境变量声明。
 
 用脚本或编码 agent 生成脚手架时，可以把你的选择写成 flag：
 
@@ -49,7 +49,9 @@ npm create void@latest my-app -- --toolchain vite-plus --framework react --start
 
 `npm create void <name>` 只接受一个目录名，并在当前目录下创建它。请使用最多 63 个字符，只能包含 `a-z`、`0-9` 与 `-`，且首尾必须是字母或数字。
 
-非交互式脚手架请选择 `--deploy none`，之后再运行 `void connect` 登录。
+脚本或编码 agent 请直接传入 flag。没有终端时，`void init` 会忽略管道输入的回答，并保留项目已有的数据库设置。本地配置请传 `--deploy none`；除非已经保存过部署目标，否则用 `--deploy` 选择目标。团队平台请先运行 `void connect <url> --no-login`。
+
+请用终端通过 init 添加示例代码。受支持的部署目标见 [GitHub Actions 部署](/docs/deployment#从-github-部署)。让应用关联到某个 Void 平台项目的方法见[关联项目](/docs/reference/cli/project)。
 
 推荐使用 Vite+ 工具链。Vite+ 起手模板包含 [`@cloudflare/oxlint-config`](https://github.com/cloudflare/oxlint-config)。运行 `vp lint` 检查代码。
 
@@ -57,9 +59,9 @@ Vite+ 项目通过 `vp install` 安装依赖，无需全局安装 Vite+。Void �
 
 在已有应用中，Void 会补上缺失的依赖与 scripts，并更新 Vite 配置。如果无法修改你的配置，它会打印出需要添加的代码片段。
 
-向导同时会配置 TypeScript、agent 指令、环境变量声明和部署目标。可以选择 Cloudflare、某个 Void 平台，或跳过部署配置。如果跳过了登录，等需要时再运行 `void connect`。见[快速开始](/docs/quickstart)。
+向导会配置 TypeScript 与环境变量声明。如果在配置过程中跳过了登录，等准备部署时再运行 `void connect`。见[快速开始](/docs/quickstart)。
 
-每次 `void init` 都会配置编码 agent。新项目会得到一个精简的 `AGENTS.md`，指向 `node_modules/void/docs/`。已有项目在创建、追加或更新该文件之前会先询问；CI 与非交互运行不会改动已有项目的 agent 指令。检测到的 agent 会关联对应的 Skills。见[编码 Agent](/docs/agents)。
+对于编码 agent，新项目会得到一个指向 `node_modules/void/docs/` 的 `AGENTS.md`。已有项目中，交互式配置在改动该文件之前会先询问；CI 与其他非交互运行不会动它。Void 还会为检测到的 agent 关联对应的 Skills。见[编码 Agent](/docs/agents)。
 
 在已有仓库或工作区包之外，Void 会询问是否初始化 Git。用 `--git` 直接初始化而不询问，或用 `--no-git` 跳过。CI 中需要初始化时必须带 `--git`。工作区包不接受这些 flag。
 

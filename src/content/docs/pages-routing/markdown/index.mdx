@@ -255,7 +255,7 @@ markdown 插件提供一个精简的 CSS 主题，有两个入口：
 主题覆盖：
 
 - **正文排印**：标题、段落、列表、引用、表格、行内代码、链接、水平分隔线、任务列表、`<kbd>`、`<mark>`、定义列表与脚注。暗色模式通过 `prefers-color-scheme` 与 `data-theme` 属性生效。
-- **代码块**：双主题语法高亮，用 CSS 切换、零 JavaScript。
+- **代码块**：高亮代码会跟随页面的浅色或深色主题。
 - **容器**：`:::tip`、`:::warning`、`:::danger`、`:::info` 与 `:::details` 的样式。
 - **GitHub 提示块**：支持 `> [!NOTE]`、`> [!TIP]`、`> [!WARNING]` 等语法。
 
@@ -337,7 +337,7 @@ Hidden content here.
 
 ### 语法高亮
 
-代码块默认用 `github-light` 与 `github-dark` 主题高亮。不受支持的语言的代码块会渲染为纯文本。
+围栏代码块在浅色模式下使用 `github-light`，深色模式下使用 `github-dark`。如果高亮器无法识别该语言，读者会看到纯文本。
 
 ### 行高亮
 
@@ -406,7 +406,11 @@ Here is a statement with a footnote.[^1]
 # Heading {.custom-class #my-id}
 
 Paragraph with attributes. {.note}
+
+![Photo](/photo.png){width=640 height=360}
 ```
+
+给图片写上 `width` 与 `height`，避免加载时页面发生跳动。
 
 ### 导航与媒体
 

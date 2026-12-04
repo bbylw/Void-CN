@@ -77,9 +77,11 @@ dist/
 - **`app.js`：** 导出 Hono 应用实例。用于编程式嵌入、测试或自定义服务器方案。
 - **`index.js`：** 引入 `app.js` 并启动服务器，生产环境运行的就是它。
 
+Node.js 与 Bun 的构建会把 client 资源的 Brotli 与 gzip 副本存放在 `dist/ssr/.void-precompressed`。部署服务端时请保留这个目录，这样它才能向接受压缩的客户端发送压缩后的资源。如果 CDN 或反向代理已经在压缩响应，把 [`precompress`](/docs/config) 设为 `false` 以跳过这个构建步骤。
+
 `vite preview` 同样使用 `app.js` 在本地提供服务。
 
-依赖 `void` 的安装包会被打进 `dist/ssr`。如果它们的某个依赖用到原生插件，或者会读取自己代码旁边的文件，请把那个依赖（按该包使用的版本）加进应用的 `dependencies`，构建就会把它交给 Node 处理。
+Void 会把依赖 `void` 的包打进 `dist/ssr`。如果这些包中有某个在运行时加载原生插件，或从某个依赖中读取文件，请把那个依赖加进应用的 `dependencies`，使用该包所用的版本，并与服务端一起部署。
 
 ## 可用的能力
 
@@ -94,6 +96,10 @@ dist/
 - 用 [Vite preview](https://vite.dev/guide/cli#vite-preview) 在本地验证生产构建
 
 ## 有差异的部分
+
+### 图片生成
+
+使用 [`void/image`](/docs/image-generation) 时，请传入支持你服务端运行时的渲染器。内置的 Browser Run 渲染器需要 Cloudflare 绑定。
 
 ### 环境变量
 
@@ -121,7 +127,7 @@ WebSocket 路由文件（`*.ws.ts`）需要 Cloudflare。你仍然可以用 `voi
 
 ### 没有定时任务运行时
 
-你依然可以在 `crons/` 里定义 [cron 任务](/docs/jobs)，它们会被编译进产物，但没有内置调度器去调用。在 Cloudflare 上，Workers Cron Triggers 会自动调用 `scheduled` 处理器；在 Node.js 上，你需要外部调度器（例如 `node-cron`、systemd timer 或托管平台的 cron）来触发导出的处理器。
+要从 `crons/` 运行 [cron 任务](/docs/jobs)，请在托管平台的调度器、systemd timer 或 `node-cron` 这类库中调用导出的 `scheduled` 处理器。
 
 ### 没有邮件收件
 
@@ -163,6 +169,8 @@ console.log(await response.json()); // { message: "Hello from Node.js!" }
 ### 从别处提供 client 构建产物
 
 要把应用打包成[单一可执行文件](https://nodejs.org/api/single-executable-applications.html)，给 `app.fetch()` 传入一个带 `fetch(request)` 方法的 `ASSETS` 对象。Void 会用它来获取 client manifest、脚本、样式与 public 文件，而不再读取 `dist/client`。
+
+你的 `ASSETS` 对象决定了这些文件如何提供。构建自带资源的可执行文件时，把 [`precompress`](/docs/config) 设为 `false`。
 
 Node.js 下，按 URL 路径保存这些资源，包括 `/.vite/manifest.json`、`/assets/…` 以及从 `public/` 拷来的文件：
 

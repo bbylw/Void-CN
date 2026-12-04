@@ -3,7 +3,7 @@ title: SvelteKit
 description: 在 SvelteKit 应用里接入 Void，获得资源探测、带类型的数据库查询、迁移与部署能力。
 ---
 
-把 Void 用在 [SvelteKit](https://svelte.dev/docs/kit) 应用里，可以获得资源探测、带类型的数据库查询以及迁移能力。SvelteKit 保留自己的构建流程和 Cloudflare 集成，Void 则接入它的 Vite 配置。
+把 Void 用在 [SvelteKit](https://svelte.dev/docs/kit) 应用里，可以获得资源探测、带类型的数据库查询以及迁移能力。
 
 Void 支持 SvelteKit 3 以及 SvelteKit 2.62 及以后版本。下面的配置使用 SvelteKit 3 与 `@sveltejs/adapter-cloudflare` 8。
 
@@ -77,17 +77,19 @@ export default defineConfig({
 ### 6. 部署
 
 ```bash
-void auth login
+void connect --platform cloudflare
 void deploy
 ```
 
+`void connect` 会让你登录 Cloudflare、询问使用哪个账户，并把它保存为部署目标。要改为部署到你们团队运行的 Void 平台，参见[部署](/docs/deployment)。
+
 ## 使用 Void 能力
 
-多数 [Void 平台能力](/docs/app-types)都可以在 SvelteKit 中使用。把它们用在 server load 函数、action 与 API 路由里。
-
-Void 托管的认证暂不支持框架模式，目前请直接使用 Better Auth 官方的 SvelteKit 集成。
+在 server load 函数、action 与 API 路由里使用 Void 资源。认证请使用你框架的 Better Auth 集成。
 
 ### 数据库
+
+对于 `/users` 页面，请在 `+page.server.ts` 中加载这些行，SvelteKit 会把结果作为 `data.users` 传给页面。
 
 ```ts
 // src/routes/users/+page.server.ts
@@ -101,7 +103,7 @@ export async function load() {
 
 ### 其他资源
 
-在服务端代码中使用 [KV](/docs/kv)、[对象存储](/docs/storage) 与 [AI](/docs/ai)，导入方式和 Void 应用完全相同。在 `crons/` 中添加 [cron 任务](/docs/jobs)，在 `queues/` 中添加[队列消费者](/docs/queues)。
+KV、存储、AI、cron 任务与队列等能力参见[支持的资源与后台任务](/docs/frameworks#能力与限制)。
 
 ### 环境变量
 

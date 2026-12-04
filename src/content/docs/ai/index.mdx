@@ -151,7 +151,7 @@ const response = await ai.provider('openai').fetch('/chat/completions', {
 });
 ```
 
-如果信号在你读取流式响应的过程中中止，读取会以该信号的原因 reject，而不是以一个 `void:error` 事件结束。
+如果你在读取流的过程中取消，读取会以 `signal.reason` reject。请在读取响应的位置捕获它。已中止的流不会发送最终的 `void:error` 事件。
 
 ```ts title="OpenAI"
 import { defineHandler } from 'void';

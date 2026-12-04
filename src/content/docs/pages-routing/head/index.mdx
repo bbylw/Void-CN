@@ -36,7 +36,7 @@ export const head = defineHead<Props>((c, props) => {
 });
 ```
 
-`head()` 只在服务端运行，在 loader 解析完成之后调用。
+`head()` 只在服务端运行，在 loader 解析完成之后调用。想让每篇文章用自己的标题和作者生成预览，见 [Open Graph 图片](/docs/og-images)。
 
 ## 站点默认值
 
@@ -96,7 +96,7 @@ export default defineMiddleware(async (c, next) => {
 
 ## 页面标题模板
 
-页面的 `head()` 也可以返回 `titleTemplate`。它会替换该页面上来自中间件与配置的模板。如果页面标题本身已经写明了站点名（例如首页），就可以用它：
+我们的标题模板会给每个页面加上站点名。首页本身已经包含站点名，所以可以从 `head()` 返回空的 `titleTemplate` 来跳过这一页的后缀。
 
 ```ts title="pages/index.server.ts"
 import { defineHead } from 'void';
@@ -107,7 +107,7 @@ export const head = defineHead(() => ({
 }));
 ```
 
-配置里写着 `"titleTemplate": "%s | My Site"` 时，这个页面产出 `<title>My Site | Guides and Tutorials</title>`，其他页面仍保留后缀。空字符串会去掉模板；其他取值会替换模板，因此 `titleTemplate: '%s - Docs'` 会赋予该页面自己的后缀。
+现在浏览器标签页显示 `My Site | Guides and Tutorials`。其他页面仍使用 `%s | My Site`。你也可以给某个页面自己的模板，例如 `%s - Docs`，用来覆盖中间件与站点默认值。
 
 ## 优先级
 
@@ -173,7 +173,7 @@ interface HeadDescriptor {
 
 ## Markdown 页面
 
-Markdown 页面（`.md` 文件）会根据 frontmatter 自动生成 head 标签，不需要 `.server.ts` 文件：
+Markdown 页面（`.md` 文件）会根据 frontmatter 生成 head 标签：
 
 ```md
 ---
@@ -190,7 +190,7 @@ Your content here...
 
 标题、meta 标签与 link 会在客户端导航时自动更新。
 
-`script`、`htmlAttrs` 与 `bodyAttrs` 只在 SSR 时生效，客户端导航不会重新应用它们。
+`script`、`htmlAttrs` 与 `bodyAttrs` 只在 SSR 时生效。
 
 <Callout type="info">
   `head()` 在服务端运行且能拿到解析后的 loader

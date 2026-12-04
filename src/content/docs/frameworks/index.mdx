@@ -5,11 +5,9 @@ description: Void 可以部署基于 Vite 的元框架应用：框架负责路�
 
 import Callout from '@/components/docs/Callout.astro';
 
-保留你框架自己的路由与渲染，把数据库、存储、定时任务与部署交给 Void。本节的各篇指南说明如何把每个框架接到 Void 上。
+保留你框架自己的路由与渲染，同时使用 Void 的[数据库](/docs/database)、[存储](/docs/storage)与[部署](/docs/deployment)能力。
 
-在框架的 Vite 配置里加上 `voidPlugin()`：它会检测资源使用、生成数据库类型、管理迁移，并为 `void deploy` 准备好应用。
-
-TanStack Start 与 React Router 使用 Void 提供的 Cloudflare Vite 插件；SvelteKit、Nuxt、Analog 与 Astro 则使用各自的 Cloudflare 适配器。接入方式不同，但路由与渲染始终由框架负责。
+在框架的 Vite 配置里加上 `voidPlugin()`。TanStack Start 与 React Router 使用 Void 内置的 Cloudflare 插件；SvelteKit、Nuxt、Analog 与 Astro 则使用各自的 Cloudflare 集成。
 
 ## 识别方式
 
@@ -53,26 +51,26 @@ export default defineConfig({
 | 缓存与路由规则                             | 支持                                      |
 | 部署（Cloudflare 与 Void 平台）            | 支持                                      |
 | 页面模式（loaders / actions）              | 不适用，由框架负责                        |
-| Void 托管的认证                            | 不支持                                    |
-
-在框架的 Vite 配置里加上 `voidPlugin()` 之后，框架应用就能获得与 [Void 应用](/docs/app-types) 基本一致的后端与平台能力：
+| Void 托管的认证                            | 使用 Better Auth 框架集成                 |
 
 - **绑定推断：** 从源码中检测 D1、KV、R2、AI 与队列。
 - **带类型的数据库：** 查询类型来自你的 Drizzle schema。
 - **迁移：** 开发启动时更新本地 D1，迁移在 `void deploy` 时被校验并部署。
-- **运行时辅助函数：** `void/db`、`void/kv`、`void/storage` 与 `void/ai` 在开发和生产中提供带类型的 Cloudflare 绑定访问。
+- **运行时辅助函数：** [`void/db`](/docs/database)、[`void/kv`](/docs/kv)、[`void/storage`](/docs/storage) 与 [`void/ai`](/docs/ai) 在开发和生产中提供带类型的 Cloudflare 绑定访问。
 - **环境变量：** TanStack Start、React Router 与 vinext 支持 [`void/env`](#环境变量) 校验过的值。
-- **认证：** 框架模式暂不支持 Void 托管的认证，目前请使用 Better Auth 针对你框架的官方集成。
-- **定时任务：** 通过 `crons/` 目录提供 scheduled 处理器。
-- **队列消费者：** 通过 `queues/` 目录提供带类型的生产者与消费者。
-- **再验证与预渲染：** 在 `void.config.ts` 中用 [`routing.revalidate`](/docs/edge/revalidation) 与 [`routing.prerender`](/docs/edge/prerendering) 配置；Void 应用还可以在配套的 `.server.ts` 文件里按页面设置。
+- **认证：** 请使用 Better Auth 针对你框架的集成。
+- **[定时任务](/docs/jobs)：** 通过 `crons/` 目录提供 scheduled 处理器。
+- **[队列消费者](/docs/queues)：** 通过 `queues/` 目录提供带类型的生产者与消费者。
+- **再验证与预渲染：** 在 `void.config.ts` 中用 [`routing.revalidate`](/docs/edge/revalidation) 与 [`routing.prerender`](/docs/edge/prerendering) 配置。
+
+要在 vinext 中测试队列消费者，请启动开发服务器，使用[手动队列触发](/docs/queues#本地开发)，并传入它打印的端口和 `.void/dev-trigger-token` 中的令牌。在开发或预览环境中调用 `send()` 会接受消息，但不会运行本地消费者。使用预览时，请让 `queues/` 与 `env.ts` 保持构建时的状态。
 
 对框架应用，无论是 `void deploy` 还是 `void deploy --platform cloudflare`，Void 的再验证只缓存公开的 HTML 文档响应；客户端的数据请求仍按框架自己的行为处理。带 `Set-Cookie` 的响应，以及 `Cache-Control` 为 `private`、`no-store` 或 `no-cache` 的响应，绝不会被共享。
 
 框架也可以按各自的方式直接访问绑定：SvelteKit 3、Analog 与 Astro 用 `cloudflare:workers` 的 `env`，SvelteKit 2 用 `platform.env`，Nuxt 用 `event.context.cloudflare.env`。
 
 <Callout type="warn" title="认证">
-  框架模式下不支持 Void 托管的认证。请使用 Better Auth 针对你的框架的官方集成。
+  框架模式下请使用 Better Auth 针对你的框架的集成。
 </Callout>
 
 ## 配置
@@ -107,8 +105,8 @@ export default defineConfig({
 | `inference.scanDirs` | 绑定推断要扫描的目录（默认值因框架而异）                                                                                                                          |
 | `routing.prerender`  | 部署时预渲染为静态 HTML 的路径                                                                                                                                    |
 | `routing.revalidate` | 被缓存响应的默认再验证 TTL（秒）                                                                                                                                  |
-| `inference.bindings` | 覆盖推断出的绑定。仅当自动检测不符合预期时才需要它，取值 `true` 或自定义绑定名，例如 `"db": "MY_DB"`。                                                            |
-| `routing.notFound`   | **会被忽略。** SvelteKit、Nuxt、Analog 与 Astro 会把 `not_found_handling` 固定为 `"none"`——未匹配的 HTML 由框架 Worker 负责。设置了它，`void deploy` 会给出警告。 |
+| `inference.bindings` | 启用、禁用或重命名某个推断出的绑定。                                                                                                                              |
+| `routing.notFound`   | 在 SvelteKit、Nuxt、Analog 或 Astro 中直接配置未匹配的路由。                                                                                                      |
 
 完整参考见[配置](/docs/config)。
 
@@ -128,7 +126,7 @@ export default defineConfig({
 });
 ```
 
-已有的绑定会被保留。D1、KV 与 R2 在部署之前使用本地占位 ID。对于直接连到 Cloudflare 的项目，导入 `void/ai` 会在开发期间加上一个远端 Workers AI 绑定，要使用它需要先完成 [Cloudflare 登录](/docs/ai)；直接部署同样会包含推断出的 AI 绑定。
+对于直接连到 Cloudflare 的项目，Workers AI 在开发期间运行在远端，要使用它请先[登录 Cloudflare](/docs/ai)。
 
 Void 会把这些设置与推断出的绑定合并，并把开通的资源 ID 记录在 `void.lock.json` 中，两个文件都要提交。
 

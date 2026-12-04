@@ -65,19 +65,37 @@ void platform config plans set team --file team-plan.json --yes
 
 限额是非负整数；`0` 表示计划不限制。构建超时始终有 60 分钟的平台上限；`0` 表示使用该上限。你可以配置：
 
-| 设置                            | 含义                              |
-| ------------------------------- | --------------------------------- |
-| `requestsPerMonth`              | 每个账户账期内的应用请求数        |
-| `cpuMsPerRequest`               | 每个应用请求默认的 CPU 毫秒数     |
-| `maxCpuMsPerRequest`            | 应用能申请的最高 CPU 上限         |
-| `subRequestsPerInvocation`      | 每次调用的子请求数                |
-| `deploysPerDay`                 | 每天的部署次数                    |
-| `aiNeuronsPerMonth`             | 每个账户账期内的 AI neuron 数     |
-| `retainedDeployments`           | 保留的 Worker 部署数              |
-| `sandboxRuntimeSecondsPerMonth` | 每个账户账期内的 Sandbox 运行秒数 |
-| `sandboxMaxConcurrentInstances` | 同时运行的 Sandbox 实例数         |
-| `concurrentBuilds`              | 同时进行的构建数                  |
-| `buildTimeoutMinutes`           | 构建超时（分钟）                  |
+| 设置                             | 含义                                                     |
+| -------------------------------- | -------------------------------------------------------- |
+| `requestsPerMonth`               | 每个账户账期内的应用请求数                               |
+| `cpuMsPerRequest`                | 每个应用请求默认的 CPU 毫秒数                            |
+| `maxCpuMsPerRequest`             | 应用能申请的最高 CPU 上限                                |
+| `subRequestsPerInvocation`       | 每次调用的子请求数                                       |
+| `deploysPerDay`                  | 每天的部署次数                                           |
+| `aiNeuronsPerMonth`              | 每个账户账期内的 AI neuron 数                            |
+| `retainedDeployments`            | 保留的 Worker 部署数                                     |
+| `sandboxRuntimeSecondsPerMonth`  | 每个账户账期内的 Sandbox 运行秒数                        |
+| `sandboxMaxConcurrentInstances`  | 同时运行的 Sandbox 实例数                                |
+| `workflowsPerProject`            | 每个项目可开通的 Workflow 定义数                         |
+| `workflowSchedulesPerProject`    | 一个项目所有定义加起来的重复 Workflow cron 表达式总数    |
+| `workflowMaxConcurrentInstances` | 每个项目可准入的未完成 Workflow 实例数，含休眠与暂停实例 |
+| `browserRuntimeSecondsPerMonth`  | 每个账户账期内的 Browser Run 秒数                        |
+| `browserRequestsPer10Seconds`    | 每个应用每 10 秒的 Browser Run 请求数                    |
+| `concurrentBuilds`               | 同时进行的构建数                                         |
+| `buildTimeoutMinutes`            | 构建超时（分钟）                                         |
+
+每个开通的定义会占用安装所在 [Cloudflare 账户限额](https://developers.cloudflare.com/workers/platform/limits/#account-plan-limits) 中的一个 Worker。
+
+每个项目默认的 Workflow 限额：
+
+| 计划         | 定义数 | 重复计划 | 并发实例 |
+| ------------ | -----: | -------: | -------: |
+| 免费         |      3 |        1 |        5 |
+| Solo         |     12 |        3 |       25 |
+| Pro          |     32 |       10 |      100 |
+| 赞助与自定义 | 不限制 |   不限制 |   不限制 |
+
+重复计划限额按每个 cron 表达式计数，并在部署与回滚时生效。实例在休眠或等待事件期间仍占用自己的名额。其它实例要等到有名额后才会运行应用代码。调低限额只影响新的准入，已存在的实例可以运行完毕。当新定义需要名额时，Void 会在没有任何活跃或保留部署引用被移除的 Workflow、且 Cloudflare 不再持有它的任何实例或其结果之后回收它。若要在达到上限时替换一个 Workflow，请先部署它的移除，并等待回滚保留期与实例历史过期，或者提高限额。
 
 `cpuMsPerRequest` 不能超过 `maxCpuMsPerRequest`；默认 CPU 上限设为不限制时，上限也必须是不限制。构建实例规格有 `standard-3`（2 vCPU、8 GiB）与 `standard-4`（4 vCPU、12 GiB）。新的构建使用新的规格与超时，正在运行的构建沿用它们已记录的设置。
 
@@ -86,6 +104,19 @@ void platform config plans set team --file team-plan.json --yes
 D1、R2、KV 显示的存储数值仅供参考，不能作为强制配额编辑。静态部署沿用它们已有的保留策略。
 
 预览会显示受影响的账户数量，并抽查是否有账户已经超过建议的配额。调低配额可能限制已有应用，包括抽查样本之外的账户。用量历史与账期都会保留，因此改计划不会重置用量。管理员手动执行的停用继续生效。
+
+一次 `void/image` 渲染会同时计入两项限额：所有者的每月浏览器时间，以及该应用每 10 秒的 Quick Actions 次数。请把速率设为 `1`、`300` 或 `0`（不限制），或者[为单个项目覆盖它](/docs/platform/administration/projects#browser-run-速率)。速率是近似值。即便设为 `0`，所有应用仍共享平台自身的 Cloudflare 账户限额。
+
+已有的计划在升级时会获得这些默认值。如果你复制过某个计划，请复核它的新限额：
+
+| 计划             | 每账户每月浏览器时间 | 每应用每 10 秒请求数 |
+| ---------------- | -------------------- | -------------------- |
+| `free`           | 3 小时               | 1                    |
+| `solo`           | 10 小时              | 300                  |
+| `pro`            | 20 小时              | 300                  |
+| `sponsored`      | 不限制               | 300                  |
+| `custom`         | 不限制               | 不限制               |
+| 其它已保存的计划 | 3 小时               | 300                  |
 
 ## AI Gateway 日志
 
@@ -122,16 +153,16 @@ AI logging published to 120 projects; expected by 14:03:20 UTC (normally within 
 
 ## 安全扫描额度
 
-开启[安全审计](/docs/platform/administration/security-audits)后，计划可以限定它名下每个项目在一个自然月（UTC）内最多花在扫描上的金额。在后台编辑计划的 **Security scan cap**：**Policy default**、**Monthly amount** 或 **No cap**。命令行方式：
+开启[安全审计](/docs/platform/administration/security-audits)后，要为主题为 `team` 的计划下的每个项目提供每月 200 美元的扫描预算，请先预览改动，再应用。你也可以在该计划的后台页面上编辑 **Security scan cap**。
 
 ```sh
 void platform config plans set team --security-cap 200 --plan
 void platform config plans set team --security-cap 200 --yes
 ```
 
-`--security-cap` 接受美元金额，`none` 表示不设上限，`inherit` 表示使用默认的项目额度。计划文件里用相同的取值写到 `securityCap` 字段。即便项目额度开关关闭，计划额度依然生效；`none` 会为计划下的项目解除默认的项目额度。你为单个项目单独设置的上限优先。平台总额度用尽后，仍会阻止所有扫描。
+金额以美元计，按每个项目每个自然月（UTC）计算。用 `none` 取消该计划下默认的项目额度，用 `inherit` 恢复使用该默认值。计划文件在 `securityCap` 里接受相同的取值。即便默认的项目额度关闭，计划金额依然生效。针对单个项目的限额优先，整体平台预算也仍然适用。
 
-变更立即生效：对下一次开始的扫描生效，对正在运行的扫描则从下一次模型调用起生效，因此调低额度可以中止一次扫描。复制计划会复制它的扫描额度，账户被移到接替计划后会使用那个计划的额度。参见[消费额度](/docs/platform/administration/security-audits)。
+下一次扫描会使用新的额度。如果你在扫描期间调低它，扫描会在下一次模型调用时停止。复制计划会复制它的额度。把账户移到另一个计划，会让它的项目使用新计划的额度。参见[消费额度](/docs/platform/administration/security-audits#消费额度)。
 
 ## 归档或移除计划
 

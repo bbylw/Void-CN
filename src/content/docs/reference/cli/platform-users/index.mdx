@@ -40,13 +40,23 @@ void platform project normalize <id> [--plan | --yes]
 void platform project delete <id>
 void platform project owner <project-id> <user-id>
 void platform project ai-logging <project-id> <inherit|off|metadata|full> [--plan | --yes]
+void platform project browser-rate <project-id> <inherit|0|1|300> [--plan | --yes]
 ```
 
 搜索会匹配项目的 slug、ID 或所有者的登录名。`show` 包含资源、域名、最近 10 次部署与最近 20 次构建。`delete` 会删除项目及其资源。
 
-如果部署报告某个项目需要 normalize，operator 可以先 `normalize <id> --plan` 预览，再用 `--yes` 应用。它会在更新项目记录之前校验承接流量的部署与所有已记录的队列名。它保持流量与 Cloudflare 资源原样不动，并在有部署或恢复正在进行时拒绝变更。如果已校验的队列名与预期的投递路由名不同，normalize 会拒绝这次变更；请先对齐该队列的路由再重试。如果无法校验承接流量的部署，请先排查报告中提到的路由。对于当前部署缺失的项目，在升级之前请先用先前兼容的平台 runtime 完成被打断的部署恢复。
+如果部署提示你把项目 normalize，请先完成任何进行中的部署或恢复，然后预览这次修复并应用：
+
+```sh
+void platform project normalize <id> --plan
+void platform project normalize <id> --yes
+```
+
+项目会用现有的 Cloudflare 资源继续提供服务。如果校验失败，请在重试前检查错误中提到的路由或队列名。如果当前部署缺失，请在升级之前先用先前兼容的 runtime 完成恢复。
 
 `owner` 把项目转移给另一位已注册用户。用 `--plan` 预览；随后交互式执行或带 `--yes` 应用。预览会报告正在进行的任务造成的阻塞，以及将要生效的账户套餐。原所有者会变成项目管理员，已有的项目级 CI 部署凭据会被吊销，已经产生的用量仍记在原所有者名下。
+
+用 `browser-rate` 可以为单个项目覆盖所有者所在套餐的限制：`1` 或 `300` 表示每 10 秒的请求数，`0` 表示不限制，`inherit` 回到套餐的速率。见 [Browser Run 速率](/docs/platform/administration/projects)。
 
 ### AI Gateway 日志
 

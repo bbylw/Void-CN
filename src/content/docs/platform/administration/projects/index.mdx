@@ -44,6 +44,16 @@ void platform project ai-logging <project-id> metadata
 
 命令会报告新请求预计何时开始遵循这次改动，通常在发布后 2 分钟内。可以在项目的后台页面或用 `void platform project show <project-id>` 查看进度。日志范围、状态信息与恢复步骤见[命令参考](/docs/reference/cli/platform-users)。
 
+### Browser Run 速率
+
+为单个项目设置与其所有者[计划](/docs/platform/administration/plans)不同的 Browser Run 请求速率：
+
+```sh
+void platform project browser-rate <project-id> 300
+```
+
+这个项目现在每 10 秒最多可以发起 300 次 Browser Run 请求。要恢复计划速率，请传入 `inherit` 而不是 `300`。改动最多需要两分钟生效。运行 `void platform project show <project-id>` 可以查看覆盖值、计划速率与生效速率。
+
 ### 转移项目所有权
 
 只有安装管理员能更换项目的所有者。新所有者必须已经在这个平台上有账户。在后台的项目页面搜索新所有者，并在生效前先预览这次转移。CLI 接受用户 ID：

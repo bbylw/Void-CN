@@ -26,7 +26,7 @@ const user = await kv.get<User>('user:123');
 await kv.put('user:123', { name: 'Alice', role: 'admin' });
 ```
 
-包括字符串在内的所有值都会被 JSON 序列化。读取时类型会被保留，因此 `"123"` 或 `"null"` 这样的字符串仍会作为字符串返回。
+`get()` 会保留你用 `put()` 存储时的类型，包括 `"123"` 和 `"null"` 这样的字符串。
 
 添加 TTL（秒）或绝对过期时间（Unix 时间戳）：
 

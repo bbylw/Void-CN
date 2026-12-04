@@ -65,7 +65,7 @@ export const users = pgTable('users', {
 
 ## 迁移
 
-迁移流程与 D1 相同：
+在本地生成并应用迁移：
 
 ```bash
 # 根据 schema 变更生成迁移文件
@@ -78,7 +78,7 @@ void db migrate
 void db status
 ```
 
-主要区别在于 PostgreSQL 支持**事务性 DDL**。每个迁移都会被 `BEGIN` 和 `COMMIT` 包裹，因此失败时会回滚整个迁移，而不会把数据库留在半更新状态。
+如果某条语句执行失败，PostgreSQL 会回滚整个迁移。
 
 <Callout type="tip">
   `void deploy` 会在让新版本上线之前应用待处理的迁移，见[部署](/docs/deployment)。

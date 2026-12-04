@@ -38,13 +38,13 @@ void platform install
 
 </Callout>
 
-在核对过 `--plan` 之后，运行 `void platform install` 并选择你保存的计划，或者运行 **Next, run this command to install the platform** 下面打印的那条命令。两者都会把你的选择带进安装过程，并检查当前的 Cloudflare 状态。请复核刷新后的计划。在 **Apply this plan?** 处默认选中 **Yes**：按回车继续进入凭据提示，或选择 **No** 停止。Void 会打开相关的设置页面，并在终端里给出备用链接。它会复用你已经提供过的值。
+运行 `void platform install` 并选择你保存的计划，或者运行 `--plan` 打印出的安装命令。复核刷新后的计划，并确认 **Apply this plan?** 继续。
 
-保存的计划里包含你的安装选择，包括认证配置文件或自定义运行时的路径。其中不含任何密钥，也不构成安装授权。拒绝该计划或取消管理令牌设置，都会把这些选择保留到下一次尝试。
+如果你取消 setup，安装器会保存你的选择供下次使用，包括认证配置文件与自定义运行时的路径。计划中不含任何密钥。
 
 ## 选择登录方式
 
-安装器提供 GitHub、Google、通用 OIDC 与 Cloudflare Access 四种登录。勾选你想要启用的全部方式，初始状态一个都不选。Cloudflare Access 保护与 Access 登录是两个独立的选择。下面的 GitHub OAuth 步骤适用于你选择了 GitHub 登录的情况。
+选择你希望提供的登录方式：GitHub、Google、通用 OIDC 或 Cloudflare Access。你可以配合任意一种登录方式启用 Cloudflare Access 保护。
 
 ## 选择谁能访问应用
 
@@ -54,11 +54,11 @@ void platform install
 - **Anyone — public apps** 允许公开访问。
 - **Choose a different Access policy** 为应用选择另一套企业规则。在没有平台保护时，该选项是 **Set up Cloudflare Access protection**。
 
-计划中会显示默认的应用访问方式。Void 会先完成并校验应用访问，再开放应用流量；新项目会自动继承所选的默认值。如果 setup 停止，请使用打印出的 resume 命令。已有安装在升级期间会保留它们的管理员设置。
+新项目会继承你选择的访问策略。
 
 应用保护使用的是承载你平台的账户。如果平台登录或保护用的是另一个账户，请在提示时于承载账户中选择等价的身份提供方与策略。API 请使用应用域名的根域或一个 workers.dev 主机名，好让它落在应用通配记录之外。
 
-Void 会在 setup 期间检查账户级的 Default-Deny。对于位于「必须配置 Access 规则」账户中的公开应用，它会为每个应用及其已验证的自定义域名创建规则。其他子域名保持它们原有的访问规则。账户级 Default-Deny 会保持启用，Void 不会绕过平台 API 或 proxy。
+如果你的账户使用 Default-Deny，Void 会为每个公开应用及其已验证的自定义域名添加范围受限的公开 Access 规则。
 
 应用规则需要 **Access: Apps and Policies Edit** 与 **Organizations, Identity Providers, and Groups Read**。Void 会加密保存这个管理令牌，用于将来的应用与域名变更。安装器在保留一个仅供 setup 使用的令牌用于该目的之前会先征询你，或引导你创建一个专用令牌。没有 Default-Deny 的公开应用不需要长期的 Access 管理凭据。
 
@@ -97,7 +97,7 @@ void platform install --runtime-logs minimal
 
 ## 选择默认存储位置
 
-为新项目的 R2 bucket 设置一个偏好位置：
+如果你团队的大多数应用服务于亚太地区的用户，可以在安装平台时为新 R2 bucket 指定该区域。
 
 ```sh
 void platform install --storage-location apac
@@ -105,7 +105,7 @@ void platform install --storage-location apac
 
 支持的提示值是 `apac`、`eeur`、`enam`、`weur`、`wnam` 与 `oc`。默认由 Cloudflare 自动放置。项目可以用 [`storage.locationHint`](/docs/config) 覆盖这个默认值。
 
-之后要改默认值，运行 `void platform upgrade <id> --storage-location weur`。用 `--storage-location automatic` 清除它；不带该参数则保持当前设置。变更只影响新建的项目 bucket，不影响已有 bucket 或平台自身的资源 bucket。位置提示是[尽力而为](https://developers.cloudflare.com/r2/reference/data-location/)的，并非数据驻留承诺。
+要为将来的 bucket 请求西欧区域，请运行 `void platform upgrade <id> --storage-location weur`。省略该参数则保持当前设置，或用 `--storage-location automatic` 让 Cloudflare 自行选择。已有的 bucket 与平台自身的资源 bucket 保持原位。如果你需要数据驻留保证，仅靠[位置提示](https://developers.cloudflare.com/r2/reference/data-location/)是不够的。
 
 ## 完成登录配置
 

@@ -67,19 +67,17 @@ function createDb(connectionString: string): MySql2Database<Schema>;
 
 ## `setSession(start)`
 
-仅 D1。为默认请求的 `db` 设置起始 bookmark 或一致性约束。请在中间件中、首次使用 `db` 之前调用它。它不会改变显式创建的客户端，也不会影响后续请求。
+在中间件中调用 `setSession()`，决定当前请求的第一个 D1 查询可以在哪里执行。请在读取 `db` 的任何属性（包括 `db.$client`）之前设置它。起始值可选：
 
-传入 `'first-primary'`、`'first-unconstrained'` 或 `{ bookmark: string }`。bookmark 字符串必须包在对象里，包括 `getBookmark()` 返回的字符串。如果没有可用的传入 bookmark，就传 `'first-unconstrained'`。
+| 取值                    | 首个查询                                                                                |
+| ----------------------- | --------------------------------------------------------------------------------------- |
+| `'first-primary'`       | 从主库读取。                                                                            |
+| `{ bookmark }`          | 从至少与 bookmark 一样新的数据库读取。请使用同一数据库上 `getBookmark()` 返回的字符串。 |
+| `'first-unconstrained'` | 没有传入 bookmark 时允许使用副本。这会保留更早的中间件设置的更强要求。                  |
 
-bookmark 只能与其发出的那个数据库一起使用。客户端存储要按数据库区分保存，切换数据库时清掉已保存的 bookmark；清除后即开启新的一致性链。
+在首次访问 `db` 之前，你可以替换起始值。会话打开之后，你可以重复原起始值、传入 `'first-unconstrained'`，或提供不晚于当前 bookmark 的 bookmark。要求更强的一致性保证会抛出异常。需要独立会话时使用 `createDb(binding, { session })`。
 
-会话在你读取数据库属性时打开，包括取出某个方法或访问 `$client`；它不会等到查询真正执行。`await` 或检查 `db` 对象本身不会打开会话。
-
-传入 `'first-unconstrained'` 会保留已经配置好的 bookmark 或主库优先要求，即使此时还没有首次使用 `db`。其他起始值会在会话打开之前覆盖该配置。
-
-会话打开之后，如果要求已经满足，重复调用会保留该会话：起始值不变、传入 `'first-unconstrained'`，或传入不晚于会话当前 bookmark 的 bookmark。这样中间件在本地服务端 fetch 期间再次执行时，不会重置数据库进度。重复传入 `'first-primary'` 不会强制再来一次主库读取。
-
-传入更晚的 bookmark，或把已打开的会话改为 `'first-primary'`，都会抛出异常。请在使用 `db` 之前完成这类配置，或者用 `createDb(binding, { session })` 建立独立的会话。
+该设置只作用于当前请求的默认 `db`。请为每个数据库分别保存 bookmark，并在切换数据库时清除它们。
 
 ```ts
 function setSession(start: DbSessionStart): void;

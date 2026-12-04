@@ -128,23 +128,13 @@ export default defineConfig({
 
 ### 部署之后
 
-已打开的标签页会一直使用它加载的代码。如果它保持打开时你重新部署，下一次导航就会请求已经不存在的 chunk。
+假设有人打开了你的博客，让标签页保持打开，并在你部署后点击了一个链接。Void 会把目标页面作为新文档加载，让标签页拿到新构建。URL 会保留查询串与片段。如果访客当时正在提交表单，Void 不会再次提交。
 
-Void 会从这种导航中恢复。标签页在每次页面请求里带上自己正在运行的构建；如果响应来自另一个构建，它就把目标页面当作文档加载，而不是渲染它。目标页面会保留查询串与 fragment，当前页面在加载开始前一直可见。
+如果你在 CDN 上缓存 HTML，请在部署时清除它，以便新页面能加载新构建。再次返回旧 HTML 可能导致错误页。`output: "static"` 应用中的预渲染文件会使用页面的错误边界。若要在所有页面上自行处理恢复，请在适配器选项中设置 `deployRecovery: false`，并提供[错误边界](/docs/pages-routing/errors)。
 
-以下情况都不会重新加载标签页：
+### 仅客户端页面
 
-- 预取会丢弃响应，交给下一次导航决定。
-- 表单提交会保留它的响应，因此 action 不会执行两次。如果 action 重定向，目标页面按文档加载。
-- 失败的请求不会被当成部署。
-
-如果这次文档加载仍然拿到旧构建（例如 CDN 在多次部署之间缓存了 HTML），标签页会显示错误页而不是再次重新加载。请不要让共享缓存保存 HTML，或在部署时清除它。
-
-[`output: "static"`](/docs/ssg) 应用的预渲染页面以文件形式提供，不在此覆盖范围内：过期的标签页仍会落到自己的错误边界。
-
-恢复默认开启。在框架插件的选项里设置 `deployRecovery: false`，即可继续由你自己的[错误边界](/docs/pages-routing/errors)负责。
-
-要在某条特定路由退出服务端渲染的组件 HTML，从它配套的 `.server.ts` 中导出 `ssr = false`：
+要在浏览器中渲染页面组件，从它配套的 `.server.ts` 中导出 `ssr = false`：
 
 ```ts title="pages/dashboard.server.ts"
 import { defineHandler } from 'void';
@@ -400,6 +390,96 @@ a[data-void-pending] {
 待处理状态匹配目标的路径、query 与 hash：正在加载第 3 页时，指向 `/users?page=2` 的链接不会显示为待处理。非 GET 链接还要匹配请求方法。`router.refresh()` 期间，指向当前页的链接处于待处理状态。
 
 你自己传给 `Link` 的 `data-void-pending` 会替代计算值。要做覆盖整页的加载指示器，请使用 [`useNavigation()`](/docs/reference/api/pages)。
+
+### 读取链接状态
+
+要突出显示整个侧边栏行，请在父组件中用 `useLinkStatus()` 读取 `active`。传入与链接相同的目标与匹配选项：
+
+```tsx title="React"
+import { Link, useLinkStatus } from '@void/react';
+import type { Href } from 'void/routes';
+
+function SidebarItem({ href, label }: { href: Href; label: string }) {
+  const { active } = useLinkStatus(href, { activeMatch: 'prefix' });
+  return (
+    <li className={active ? 'item item-active' : 'item'}>
+      <Link href={href} activeMatch="prefix">
+        {label}
+      </Link>
+    </li>
+  );
+}
+```
+
+```vue title="Vue"
+<script setup lang="ts">
+import { Link, useLinkStatus } from '@void/vue';
+import type { Href } from 'void/routes';
+
+const props = defineProps<{ href: Href; label: string }>();
+const status = useLinkStatus(() => props.href, { activeMatch: 'prefix' });
+</script>
+
+<template>
+  <li :class="['item', { 'item-active': status.active }]">
+    <Link :href="href" active-match="prefix">{{ label }}</Link>
+  </li>
+</template>
+```
+
+```svelte title="Svelte"
+<script lang="ts">
+  import { Link, useLinkStatus } from '@void/svelte';
+  import type { Href } from 'void/routes';
+
+  let { href, label }: { href: Href; label: string } = $props();
+  const status = useLinkStatus(() => href, { activeMatch: 'prefix' });
+</script>
+
+<li class="item" class:item-active={status.active}>
+  <Link {href} activeMatch="prefix">{label}</Link>
+</li>
+```
+
+```tsx title="Solid"
+import { Link, useLinkStatus } from '@void/solid';
+import type { Href } from 'void/routes';
+
+function SidebarItem(props: { href: Href; label: string }) {
+  const status = useLinkStatus(() => props.href, { activeMatch: 'prefix' });
+  return (
+    <li class="item" classList={{ 'item-active': status().active }}>
+      <Link href={props.href} activeMatch="prefix">
+        {props.label}
+      </Link>
+    </li>
+  );
+}
+```
+
+如果只有链接文字需要变化，请直接从链接本身读取 `pending`：
+
+```tsx title="React"
+<Link href="/users">{({ pending }) => (pending ? 'Loading users…' : 'Users')}</Link>
+```
+
+```vue title="Vue"
+<Link href="/users" v-slot="{ pending }">{{ pending ? 'Loading users…' : 'Users' }}</Link>
+```
+
+```svelte title="Svelte"
+<Link href="/users">
+  {#snippet children({ pending })}
+    {pending ? 'Loading users…' : 'Users'}
+  {/snippet}
+</Link>
+```
+
+```tsx title="Solid"
+<Link href="/users">{({ pending }) => (pending ? 'Loading users…' : 'Users')}</Link>
+```
+
+访问 `/users` 完成后，文字会变回“Users”。要匹配多个目标，参见[链接状态](/docs/reference/api/pages#链接状态)。
 
 ### 预取
 
@@ -675,6 +755,28 @@ Void 会自动管理页面模式的滚动位置：
 - 新的导航会滚动到页面顶部。
 - action 与表单在当前页面就地更新时保持滚动位置；重定向遵循普通导航行为。
 - 锚点链接（`/docs#api`）会滚动到目标元素；同页锚点链接（`#section`）会完全跳过服务端请求。
+
+要在后退、前进与刷新时滚动到顶部（或 URL 的 hash），请在你已在 Vite `plugins` 中使用的适配器上传入 `scrollRestoration: false`：
+
+```diff title="React"
+- plugins: [voidPlugin(), voidReact()],
++ plugins: [voidPlugin(), voidReact({ scrollRestoration: false })],
+```
+
+```diff title="Vue"
+- plugins: [voidPlugin(), voidVue()],
++ plugins: [voidPlugin(), voidVue({ scrollRestoration: false })],
+```
+
+```diff title="Svelte"
+- plugins: [voidPlugin(), voidSvelte()],
++ plugins: [voidPlugin(), voidSvelte({ scrollRestoration: false })],
+```
+
+```diff title="Solid"
+- plugins: [voidPlugin(), voidSolid()],
++ plugins: [voidPlugin(), voidSolid({ scrollRestoration: false })],
+```
 
 要保持当前滚动位置，传入 `preserveScroll: true`：
 

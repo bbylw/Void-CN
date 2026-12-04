@@ -11,11 +11,9 @@ import Callout from '@/components/docs/Callout.astro';
 npx void init
 ```
 
-新项目会得到一份精简的 `AGENTS.md`，说明 Void 是什么、文档到哪里读。
+新项目会得到一份指向 Void 文档的 `AGENTS.md`。在已有项目中，交互式初始化会在更新 Void 段落之前征求你的同意，并保留你其他的指令；CI 与非交互式运行会跳过这一步。
 
-在已有项目中，Void 在创建、追加或更新 `AGENTS.md` 之前都会先征求你的同意，并保留 Void 段落之外你自己的指令；选择拒绝时文件保持原样。CI 与非交互式运行不会改动已有项目的指令文件。
-
-完整的 Markdown 文档随包发布在 `node_modules/void/docs/`，入口是 `guide/quickstart.md`（上手）与 `reference/cli.md`（命令）。即使没有链接技能，智能体也可以直接读取这些文件。
+在 `node_modules/void/docs/` 阅读与你所安装版本对应的文档：上手看 `guide/quickstart.md`，命令看 `reference/cli.md`。
 
 ## AGENTS.md
 
@@ -30,14 +28,12 @@ npx void init
 
 ## 打包的技能
 
-技能（skill）把智能体指向完成当前任务所需的命令与文档。它们链接到已安装的 `void` 包，因此指引始终与你应用实际使用的版本一致。
-
 Void 提供两个技能：
 
 - **`void`：** 应用开发用到的命令与文档。
 - **`migrate-vite-cloudflare-to-void`：** 把现有 `@cloudflare/vite-plugin` 应用迁移到 Void 的技能。
 
-当 `void init` 检测到受支持智能体的配置时，会自动链接这些技能。例如 Claude Code 使用 `.claude/skills/`，Codex 使用 `.agents/skills/`。技能读取应用已安装的文档，所以指引与该项目的 Void 版本相符；全局安装的技能在没有本地安装时，会使用自己所在 `void` 包里的文档。如果一个智能体都没检测到，指令文件仍然会直接指向随包发布的文档。
+当 `void init` 检测到受支持的智能体时，它会从你已安装的 Void 包中链接这些技能。例如 Claude Code 使用 `.claude/skills/`，Codex 使用 `.agents/skills/`。全局安装的技能在没有本地包可用时，可以使用自带的文档。
 
 <Callout type="tip">
   如果你使用的智能体不在自动检测范围内，可以手动指向随 `void` 包一起提供的 Markdown 指南与参考，位于

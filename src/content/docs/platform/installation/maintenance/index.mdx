@@ -87,9 +87,10 @@ void platform upgrade [id]
 
 install、upgrade 与 repair 还会发布已保存的 [AI Gateway 日志](/docs/reference/cli/platform-users)设置。受影响的项目随后大约 2 分钟内可能显示 `pending`，包括那些回到 `inherit` 的项目。用 `void platform project show <project-id>` 查看进度。
 
-开始前，Void 会检查对安装的 Cloudflare 账户、Worker 与既有 R2 bucket 的访问权限。它会一次性列出所有缺失的权限，并指明 Cloudflare 拒绝的是哪份凭据。如果管理凭据被拒绝，请把 `CLOUDFLARE_API_TOKEN` 设为限定到该账户的管理令牌后重试。这会覆盖安装中保存的管理令牌。
+如果升级报告权限错误，请查找其中的凭据名称。Void 会在开始前检查对 Cloudflare 账户、Worker 与既有 R2 bucket 的访问权限，并一次性列出缺失的权限。
 
-使用浏览器登录时，Void 会用运行时令牌访问 AI Gateway：`VOID_PLATFORM_RUNTIME_CLOUDFLARE_API_TOKEN`，或本机保存的那个。如果错误指向运行时令牌，请把 `VOID_PLATFORM_RUNTIME_CLOUDFLARE_API_TOKEN` 设为有效的运行时令牌，或把 `CLOUDFLARE_API_TOKEN` 设为具备 **Account → AI Gateway → Edit** 的管理令牌。Void 随后会用那个令牌而不是浏览器登录。
+- **管理令牌。** 把 `CLOUDFLARE_API_TOKEN` 设为限定到该安装账户的有效管理令牌，然后重试。它会覆盖已保存的令牌。
+- **运行时令牌。** 使用浏览器登录时，Void 会用运行时令牌访问 AI Gateway。把 `VOID_PLATFORM_RUNTIME_CLOUDFLARE_API_TOKEN` 设为本机的替换令牌。你也可以在 `CLOUDFLARE_API_TOKEN` 中使用具备 **Account → AI Gateway → Edit** 的管理令牌，从浏览器登录切换过去。
 
 某些升级会暂停应用流量，直到新版本通过健康检查。如果命令在流量暂停期间失败：
 
@@ -97,7 +98,7 @@ install、upgrade 与 repair 还会发布已保存的 [AI Gateway 日志](/docs/
 2. 修复报出的问题。
 3. 用同一个运行时运行打印出的 resume 命令。它成功后流量就会恢复。
 
-如果升级要加入安全扫描调度器，Void 会在开通新的 Durable Object 类时暂停流量。一旦 Cloudflare 创建了这个类，升级若停止，请用同一个运行时继续。Cloudflare 已无法再激活缺少该类旧版 API Worker。
+首次安装安全扫描调度器的升级会在 Cloudflare 创建其 Durable Object 类时暂停流量。如果升级在该步骤之后停止，请用同一个运行时继续。Cloudflare 已无法再激活缺少该类的旧版 API Worker。
 
 <Callout type="info" title="迁移安全性、凭据轮换与回滚">
 
@@ -114,7 +115,9 @@ void platform rollback [id] --runtime /path/to/earlier/runtime --plan
 void platform rollback [id] --runtime /path/to/earlier/runtime
 ```
 
-请保留较早的运行时文件以备回滚。如果当前安装的版本是自定义构建，还要用 `--from-runtime /path/to/current/runtime` 一并传入它的文件。Void 会检查较早的版本能否在你的当前数据库上运行，并拒绝不兼容的回滚。之后的 `upgrade` 可以再次向前。自定义构建的相关做法见[平台开发](/docs/platform/development/runtime)。
+请使用 Void CLI 1.13 或更高版本来管理运行时代码包含托管 Workflows 的安装。一旦某个安装拥有 Workflow 资源，或在其计划目录中保存了 Workflow 限额，请选择支持托管 Workflows 的回滚运行时。
+
+请保留较早的运行时文件以备回滚。如果当前安装的版本是自定义构建，还要用 `--from-runtime /path/to/current/runtime` 一并传入它的文件。Void 会检查较早的版本能否在你的当前数据库上运行，并拒绝不兼容的回滚。之后的 `upgrade` 可以再次向前。自定义构建的相关做法见[平台开发](https://github.com/voidzero-dev/void/blob/main/platform/meta/development/runtime.md#deploying-your-runtime)。
 
 升级到更高版本后，不要回退到 0.26.0 或更早版本。Void 不会拒绝这种回滚，但那些版本会拒绝后续版本发放给你应用的凭据。自升级以来被部署或轮换过的每个项目，都会失去 AI、邮件、ISR 重新校验、远程 D1、KV、R2 与预渲染，直到你再次升级。如果你已经回退到那么早，请再次升级，然后运行 `void platform system rotate-proxy-tokens --all --yes`，并用 `--plan` 检查，直到没有 pending 也没有 failed。
 
@@ -156,9 +159,9 @@ void platform upgrade [id] --runtime-logs full
 
 关注进度是可选的：正在进行的升级或回滚会在 CLI 中一路走完，不需要你在状态页上做任何操作。维护期间，在 admin UI 中导航会自动跳转到 `/admin/status`。你也可以直接在平台 API origin 上打开它，并以管理员身份登录。
 
-这个只读页面会显示保存下来的操作、源版本与目标版本，以及 API 报告的流量状态。页面可见时每五秒自动刷新一次。如果刷新失败，它会保留最后一次确认的快照并标记为已过期。普通的管理员改动会保持暂停。
+页面会显示当前的操作、源版本与目标版本，以及当前的流量状态。它每五秒刷新一次。如果更新失败，它会保留最后一次确认的快照并标记为已过期。普通的管理员改动会保持暂停。
 
-只要 API 与认证数据库可达，登录与状态页就仍然可用。某次操作完成并不代表每个项目都健康。被禁用的安装在升级或回滚之后仍保持流量暂停。
+只要 API 与认证数据库可达，登录与状态页就仍然可用。被禁用的安装在升级或回滚之后仍保持流量暂停。
 
 如果某次操作失败，或在等待 DNS、等待 Sandbox 排空，CLI 会打印恢复说明与继续所需的命令。请先解决报出的问题，再用同样的运行时文件恢复。对于自定义回滚，源运行时文件也要一并保留。`void platform status <id>` 在检查线上 API 之前，还会打印本地保存的进度；如果另一位管理员改动过这次安装，这个本地 checkpoint 可能是过期的。
 
@@ -191,7 +194,7 @@ Discovery 之后，请提供 `VOID_PLATFORM_DATABASE_URL`，用于迁移以及�
 
 请把这些内容作为同一个恢复点一起采集并标注，好让 PostgreSQL、提供方数据、身份与加密密钥彼此匹配。备份与保留能力因提供方和资源而异；请为你使用的每种资源选定并演练其受支持的恢复流程。
 
-在恢复期间，改动资源之前请保持平台与应用流量处于禁用状态。用各方支持的恢复工具还原匹配的 PostgreSQL 与提供方数据，提供原始的身份与密钥环，并使用保留下来的运行时产物。然后运行 `discover`，用 `--plan` 预览 `repair`，在应用之前逐条复核归属判定与拟做的资源变更。只有在还原后的数据与平台健康都校验通过之后，才开放流量。Discovery 与 repair 不能替代那些备份，在所需的密钥或数据不可用时也不会提供恢复捷径。
+在恢复期间，改动资源之前请保持平台与应用流量处于禁用状态。用各方支持的恢复工具还原匹配的 PostgreSQL 与提供方数据，提供原始的身份与密钥环，并使用保留下来的运行时产物。然后运行 `discover`，用 `--plan` 预览 `repair`，在应用之前逐条复核归属判定与拟做的资源变更。只有在还原后的数据与平台健康都校验通过之后，才开放流量。
 
 ### 本地状态存放在哪里
 

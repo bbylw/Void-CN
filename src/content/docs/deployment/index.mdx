@@ -23,6 +23,10 @@ Void 会打开浏览器让你登录，并询问使用哪个账户。之后的部
   权限。配置、令牌权限以及其他有额外要求的功能参见 Cloudflare 指南。
 </Callout>
 
+当应用在运行时需要 Worker，并且使用 Cloudflare Vite 插件时，直连部署会从 `.cloudflare/output/v1` 上传其模块与资源。请在 Vite 构建期间完成自定义资源处理，以便预览与部署都包含处理结果。Worker 绑定与其他部署设置请在 `void.config.ts` 中配置。
+
+静态部署会从站点的输出目录上传文件。对于完全静态的 Void Pages 应用，该目录是 `dist/client`。
+
 如果你已经有一个 Worker 与根级的 `wrangler.jsonc` 或 `wrangler.json`，`void deploy` 可以关联它并保留其资源。
 
 ## 准备你的应用
@@ -52,6 +56,28 @@ void deploy --skip-migrations
 在 `env.ts` 中声明值，用 `void secret put` 设置生产服务端密钥。部署绝不会上传你的本地 `.env`。通过构建环境提供公开的 `VITE_*` 值。参见[环境变量](/docs/env-vars)。
 
 请保持 CLI 与框架适配器版本一致，并在生成后提交 `void.config.ts` 与 `void.lock.json`。
+
+### Worker 压缩
+
+Void 会为直接由 Void 构建的非静态应用压缩生产 Worker 包。默认会保留法律注释，并保留大部分函数与类名。如果你的应用依赖确切的名称，请在 `vite.config.ts` 中关闭压缩：
+
+```ts
+import { defineConfig } from 'vite';
+import { voidPlugin } from 'void';
+
+export default defineConfig({
+  plugins: [voidPlugin()],
+  environments: {
+    void_worker: { build: { minify: false } },
+  },
+});
+```
+
+如果某个 Vite 插件在后期覆盖了压缩设置，请为 `void_worker` 设置 `build.rolldownOptions.output.minify`，或在插件的 `outputOptions` 钩子中设置 `minify`。用 `false` 关闭压缩，用 `true` 启用标准压缩。
+
+React Router、TanStack Start 与 vinext 的服务端构建默认会压缩，并保留大部分函数与类名。可以用 `environments.ssr.build.minify: false` 关闭（vinext App Router 还需 `environments.rsc.build.minify: false`）。
+
+如果只有某个服务端环境选择了 `minify: 'esbuild'`，Void 会给出警告，并在该环境中改用 Oxc。要显式选择 Oxc，请在那里设置 `minify: 'oxc'`。
 
 ## 从 GitHub 部署
 

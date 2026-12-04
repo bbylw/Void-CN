@@ -163,6 +163,87 @@ export CF_ACCESS_READINESS_ORIGIN="https://app.example.com"
 
 这个变量要设置在执行 `void deploy` 的 shell 或 CI 环境里。请填写你控制的、确实为这个 Worker 提供服务的主机名对应的精确 HTTPS origin；Void 会把 Access 凭据发到那里。
 
+### Pull Request 预览
+
+为静态站点或 SPA 的每个 Pull Request 提供一个稳定的预览 URL。每次推送后部署到同一个名称，Pull Request 关闭时再删除它：
+
+```sh
+void deploy --platform cloudflare --preview pr-64 --json        # 创建或更新
+void project preview delete pr-64 --platform cloudflare         # 删除
+```
+
+先把站点部署到生产环境一次，然后在 CI 中配置 [Worker 名称与账户](/docs/reference/cli/deploy)。token 需要 **Workers Scripts: Edit** 权限，也可以用来部署生产。只对可信代码运行预览任务；下面的 workflow 会跳过来自 fork 与 Dependabot 的 Pull Request。
+
+例如，这个 pnpm workflow 会把 URL 发到 Pull Request 上：
+
+```yaml
+name: Preview
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+permissions:
+  contents: read
+  pull-requests: write
+concurrency:
+  group: ${{ github.workflow }}-pr-${{ github.event.pull_request.number }}
+  # 新的推送会取消较早的预览部署；清理任务则等待它结束。
+  cancel-in-progress: ${{ github.event.action != 'closed' }}
+jobs:
+  deploy:
+    # 来自 fork 与 Dependabot 的 Pull Request 拿不到仓库密钥。
+    if: >-
+      github.event.action != 'closed' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v6
+        with: { node-version: lts/*, check-latest: true, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - id: preview
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PREVIEW: pr-${{ github.event.pull_request.number }}
+        run: |
+          pnpm exec void deploy --platform cloudflare --preview "$PREVIEW" --json > preview.json
+          url=$(jq -er .previewUrl preview.json)
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+      # 同一个 Pull Request 的预览 URL 不会变化，所以只评论一次。
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          URL: ${{ steps.preview.outputs.url }}
+        run: |
+          if ! gh pr view "$PR" --json comments --jq '.comments[].body' | grep -qF "$URL"; then
+            gh pr comment "$PR" --body "Preview: $URL"
+          fi
+  cleanup:
+    if: >-
+      github.event.action == 'closed' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      # 使用可信的基础分支代码；Pull Request 关闭后它依然存在。
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.base.ref }}
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v6
+        with: { node-version: lts/*, check-latest: true, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PREVIEW: pr-${{ github.event.pull_request.number }}
+        run: pnpm exec void project preview delete "$PREVIEW" --platform cloudflare
+```
+
+添加与生产部署相同的 `--dir` 与 `--spa` 参数。使用 npm、Yarn 或 Bun？请沿用 `void init --github` 写入的安装步骤。如果更早的任务已经构建了站点，就下载它的产物并加上 `--skip-build`。预览 URL 是公开的；JSON 输出、命名规则与限制参见 [`void deploy --preview`](/docs/reference/cli/deploy)。
+
 ### 数据库与密钥
 
 PostgreSQL 与 MySQL 需要在部署过程中提供 `DATABASE_URL`。Void 用它来配置 Hyperdrive 和跑迁移，但不会把它写进配置。MySQL 的 schema 变更可能在报错前已经部分生效，参见[失败的 MySQL 迁移](/docs/database/mysql)。
@@ -181,7 +262,7 @@ Void 会先检查上传的版本，再给它导流量。如果 Worker 没有公�
 
 用 Void 部署之前，先在 Cloudflare 里完成或取消灰度发布（gradual rollouts）。
 
-对于 Cloudflare 无法 staged 的已有 Durable Object Worker，请先审阅改动，再使用：
+如果你新增、重命名或删除 Workflow 或 Durable Object 类，Cloudflare 可能会要求以原子方式部署已有的 Worker。审阅这些类改动后，带上 `--atomic` 重新运行部署。
 
 ```sh
 void deploy --platform cloudflare --atomic
@@ -200,12 +281,27 @@ void project rollback [version]
 
 Void 在恢复代码的同时恢复记录过的触发器。没有完整触发器快照的版本会保留当前的路由与定时任务。数据库恢复是另一回事：撤销 D1 迁移请使用 [`void db restore`](/docs/reference/cli/database)。
 
+#### 清除 0% 候选版本的部署
+
+如果 `void deploy` 报告两个版本，一个 100%、一个 0%，说明线上版本仍在承担全部流量。要重试先清除那个未使用的候选版本，请在 Cloudflare 中检查部署。
+
+1. 暂停其他部署，并让进行中的部署先完成。在 Cloudflare dashboard 中选择错误信息里提到的账户与 Worker，然后打开 **Deployments**。
+2. 确认 **Active Deployment** 仍显示 Void 报告的版本与百分比。只有在 0% 版本确实未被使用（包括没有被版本覆盖使用）时才继续。
+3. 在线上版本上选择 **Rollback**。[Cloudflare 的分流部署回滚指南](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/#rolling-back-from-a-split-deployment)
+
+等 **Active Deployment** 只列出线上版本后再重试。如果 Void 仍然报告这一对版本，请等待后重试。
+
+密钥变更后，Cloudflare 可能会拒绝回滚（错误 `10220`）。
+
+一个更新的、未启用的上传版本，仍可能阻塞回滚后的首次关联，或阻塞继承密钥的静态部署。如果 Void 报告版本历史或密钥继承错误，请先在 Cloudflare 中检查活跃版本与最新 Worker 版本，再重试。
+
 #### 支持范围与限制
 
 Void 可以部署原生应用、静态站点、SPA、受支持的 SSG，以及来自 TanStack Start、React Router、SvelteKit、Nuxt、Analog 与 Astro 的 Cloudflare 构建产物。vinext 适配器仍是实验性的。
 
 - 原生应用支持 Void 的路由规则。直连 Cloudflare 目标上的框架应用，重定向、重写、兜底与响应头都要通过各自的框架或 Worker 来配置。
 - `--skip-build` 适用于已有的静态产物。Worker 应用必须重新构建。
+- `--preview` 仅适用于静态站点与 SPA。
 - 不支持 Cloudflare 的命名环境。每个目标请使用独立的 Void 项目配置。
 - Sandbox 需要 Workers Paid 套餐与 Docker，套餐与 token 权限要求参见 [Sandbox 要求](/docs/sandboxes)。
 - 向任意收件人发信，以及没有 `email/` 处理器的应用的全部发信行为，都需要 Workers Paid 套餐。有处理器的应用在 Workers Free 上仍可使用收件与已验证收件人，参见[邮件](/docs/email/domains)。
@@ -215,7 +311,7 @@ Durable Object 的迁移历史提交在 `void.lock.json` 中。不要删除或�
 
 ### 管理已部署的应用
 
-`void secret`、`void domain`、`void project status|list|logs|rollback` 以及远端 `void db` 命令都使用所选的账户与 Worker。日志是实时尾随输出。
+`void secret`、`void domain`、`void project status|list|logs|rollback`、`void project preview delete` 以及远端 `void db` 命令都使用所选的账户与 Worker。日志是实时尾随输出。
 
 自定义域名命令会立即更新路由。如果首次部署在 DNS 或 TLS 传播期间超时，请先在 Cloudflare 中确认域名状态，等 `/__void/ready` 可访问之后再重试。
 
