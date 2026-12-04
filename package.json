@@ -2,6 +2,7 @@
   "name": "void-cn-site",
   "version": "1.0.0",
   "private": true,
+  "packageManager": "pnpm@12.26.0",
   "type": "module",
   "description": "Void 中文官网与文档 —— Cloudflare Workers 上的全栈框架，由 Vite 驱动。",
   "engines": {

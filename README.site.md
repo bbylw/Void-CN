@@ -2,21 +2,21 @@
 
 Void 的中文落地页与文档站点。内容翻译自官方 [void.cloud/guide](https://void.cloud/guide/) 与仓库 `README.md`，并按中文阅读习惯重新编辑。
 
-技术栈：**Astro + TypeScript + React + MDX + Tailwind CSS + Bun**（TypeScript 6.x，其余依赖使用最新稳定版）。
+技术栈：**Astro + TypeScript + React + MDX + Tailwind CSS + pnpm**（TypeScript 6.x，其余依赖使用最新稳定版）。
 
 ---
 
 ## 快速开始
 
 ```sh
-bun install
-bun dev          # http://localhost:4321
-bun run build    # 输出到 dist/
-bun run preview  # 用 scripts/static-server.mjs 预览 dist/
-bun run check    # astro check
+pnpm install
+pnpm dev          # http://localhost:4321
+pnpm run build    # 输出到 dist/
+pnpm run preview  # 用 scripts/static-server.mjs 预览 dist/
+pnpm run check    # astro check
 ```
 
-`bun run preview` 启动的是 `scripts/static-server.mjs` —— 一个约 60 行的零依赖静态服务器，
+`pnpm run preview` 启动的是 `scripts/static-server.mjs` —— 一个约 60 行的零依赖静态服务器，
 用于在本地验证生产构建（支持 `/docs/xxx` → `/docs/xxx/index.html` 的目录式回退）。
 
 > 修改 `astro.config.mjs` 后，如果 dev 服务器出现 `_jsxDEV is not a function` 之类的 React 预打包错误，
@@ -123,7 +123,7 @@ React 与 react-dom（约 227KB）只在产生搜索意图后才下载。
 
 - 仓库：<https://github.com/bbylw/Void-CN>
 - 自定义域：`voidcloud.ndjp.net`（由 `public/CNAME` 声明，构建后进入产物根目录）
-- CI：`.github/workflows/deploy.yml` —— `oven-sh/setup-bun` 安装依赖并 `bun run build`，
+- CI：`.github/workflows/deploy.yml` —— `pnpm/action-setup` 安装依赖并 `pnpm run build`，
   再用 `actions/deploy-pages` 发布 `dist/`。推送到 `main` 即触发。
 
 站点地址由 `astro.config.mjs` 的 `site` 决定（当前 `https://voidcloud.ndjp.net`），
