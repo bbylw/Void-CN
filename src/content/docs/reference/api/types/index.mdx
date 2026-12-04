@@ -85,7 +85,9 @@ interface HeadDescriptor {
 
 ## `HeadConfig`
 
-由 `defineHead` 返回、作为中间件 `headDefaults` 设置，或在 `void.config.ts` 里作为 `head` 设置的 head 元数据。它在 [`HeadDescriptor`](#headdescriptor) 基础上增加了 `titleTemplate`。`%s` 会被替换为页面标题。页面的模板替换中间件的模板，中间件的替换配置的；空字符串会去掉模板。
+页面 `defineHead` 的结果、中间件 `headDefaults`，或 `void.config.ts` 中的 `head` 字段都使用 `HeadConfig`。它接受 [`HeadDescriptor`](#headdescriptor) 中的字段，并额外支持 `titleTemplate`。
+
+例如，`titleTemplate: "%s | My Site"` 会把 `About` 变成 `About | My Site`。页面可以提供自己的模板，或把它设为 `""` 以按原样使用标题。否则 Void 会使用中间件的模板，再退回到 `void.config.ts` 中的模板。
 
 ```ts
 type HeadConfig = HeadDescriptor & {
@@ -120,13 +122,15 @@ routeUrl('/users/[id]', {
 // /users/42?tab=activity#details
 ```
 
-| 选项     | 类型         | 说明                                                           |
-| -------- | ------------ | -------------------------------------------------------------- |
-| `params` | 随路由而定   | 动态路由必填。每个参数接受 `string` 或 `number`。              |
-| `query`  | `RouteQuery` | 查询参数。数组会变成重复的键；`null` 与 `undefined` 会被省略。 |
-| `hash`   | `string`     | URL 片段，例如 `'details'` 或 `'#details'`。                   |
+| 选项     | 类型                | 说明                                                           |
+| -------- | ------------------- | -------------------------------------------------------------- |
+| `params` | 随路由而定          | 动态路由必填。每个参数接受 `string` 或 `number`。              |
+| `query`  | `PageQueryInput<P>` | 查询参数。数组会变成重复的键；`null` 与 `undefined` 会被省略。 |
+| `hash`   | `string`            | URL 片段，例如 `'details'` 或 `'#details'`。                   |
 
 静态路由接受可选的 `query` 与 `hash` 选项。需要 URL 编码时，请传入原始的参数值。通配（catch-all）参数会保留各段之间的 `/` 分隔符。无效或缺失的路径参数会抛出 `TypeError`。
+
+对于带有 `query` schema 的页面，`PageQueryInput<P>` 会检查其输入的键与值。如果某个键是必填的，就传入 `query`。字符串、数字与布尔值以外的取值会以字符串形式出现在 URL 中。没有 schema 的页面接受 `RouteQuery`。示例见[页面查询](/docs/type-safety#页面查询)。
 
 返回的 [`RouteUrl`](#route-types) 可用于 `Link`、`<a>` 与 `c.redirect()`。配置与示例见[带类型的 URL 与导航](/docs/type-safety)。
 
@@ -141,6 +145,9 @@ routeUrl('/users/[id]', {
 | `PagePathMap`         | 生成的映射表：页面模式到它们的参数名。                                                 |
 | `PagePath`            | `PagePathMap` 中页面模式的联合类型；`useParams()` 接受它。                             |
 | `PageParams<P>`       | 页面 `P` 收到的参数，例如 `/users/[id]` 对应 `{ id: string }`。                        |
+| `PageQueryMap`        | 生成的映射表：页面模式到 loader 查询 schema 的输入与输出类型。                         |
+| `PageQueryInput<P>`   | 指向页面 `P` 的链接可接受的查询取值；页面没有查询 schema 时为 `RouteQuery`。           |
+| `PageQuery<P>`        | 页面 `P` 读取的查询取值：设置了 `exposeQuery` 时为校验后的值，否则为查询字符串。       |
 | `RouteOptions<P>`     | 某个路由模式 `P` 的选项，包括必填的 `params`、可选的 `query` 与 `hash`。               |
 | `RouteDestination<P>` | `{ pathname: P }` 加上 `RouteOptions<P>`。省略 `P` 时默认覆盖所有已知路由。            |
 | `RouteUrl`            | 你的某条路由的 URL，由 `routeUrl()` 返回。未开启 `typedRoutes` 时是 `string`。         |

@@ -10,6 +10,7 @@ void deploy [--project <name>] [--dir <path>] [--spa] [--skip-build] [--skip-mig
 void deploy [--platform <cloudflare|void>] [--require-email]
 void deploy --platform cloudflare --atomic
 void deploy --platform cloudflare --provision
+void deploy --platform cloudflare --preview <name> [--json]
 ```
 
 自动检测项目类型并选择合适的流水线。细节见[支持的应用类型](/docs/app-types)与[部署](/docs/deployment)。
@@ -34,10 +35,12 @@ CLI 会报告进度停滞与自动恢复，并在部署被接受后最多等待 
 | `--skip-migrations`             | 部署时不应用应用或认证的 SQL 迁移；Cloudflare 与 Void 平台均支持         |
 | `--require-email`               | 邮件无法配置时直接失败，而不是不带邮件部署；需要 `--platform cloudflare` |
 | `--provision`                   | 即使所有资源都已存在也重新执行资源开通；需要 `--platform cloudflare`     |
-| `--atomic`                      | 直接发布已有的 Durable Object Worker；流量切换之后再检查就绪状态         |
+| `--atomic`                      | 对带 Durable Objects 或 Workflows 的已有 Worker，先切流量再检查就绪状态  |
+| `--preview <name>`              | 把静态站点或 SPA 部署到一个 Cloudflare Preview；生产环境不受影响（[详情](#void-deploy---platform-cloudflare---preview-name)） |
+| `--json`                        | 与 `--preview` 一起使用时，在 stdout 打印一个 JSON 对象；其他输出都走 stderr |
 | `--debug`                       | 把结构化部署日志同步输出到 stderr（日志本身也会写入 `~/.void/logs/`）    |
 
-`--atomic` 只作用于单次部署。如果一个已有的 Durable Object Worker 持续无法进入 staged 阶段，请在 `void.config.ts` 里设置 `deploy: { cloudflare: { mode: 'atomic' } }`，这样普通的 `void deploy` 就会使用原子发布。默认值是 `staged`。
+Void 默认对 Cloudflare 部署使用 staged 发布。当 Cloudflare 无法对某个类变更做 staged 发布时，用 `--atomic` 完成这一次部署。如果这个 Worker 每次都需要原子发布，请在 `void.config.ts` 里设置 `deploy: { cloudflare: { mode: 'atomic' } }`。
 
 当你单独执行迁移，或与预览环境共用同一个数据库时，使用 `--skip-migrations`。代码必须能在数据库当前 schema 上工作。下一次不带该 flag 的部署会应用待处理迁移。
 
@@ -74,7 +77,9 @@ VOID_API_URL=https://second.example.com void deploy --platform void --project my
 
 ### 安全提示
 
-平台开启了[安全审计](/docs/platform/administration/security-audits)时，`void deploy` 会在部署上线后打印扫描状态与仍未处理的紧急问题。部署已经发布，这条提示不会改变退出码。在已登录的终端中会列出问题标题与文件；在 CI 中以及对于只读成员，只打印计数与问题 id。用 `void project security list --urgent` 查看详情。
+在开启了[安全审计](/docs/platform/administration/security-audits)的平台上，输出里会包含扫描状态与仍未处理的紧急问题。此时部署已经上线。这条审计提示不会改变退出码。
+
+已登录的开发者能看到问题标题与文件；在 CI 中或对于只读成员，提示只显示计数与问题 ID。要查看这些问题，请运行 `void project security list --urgent`。
 
 ## `void deploy --platform cloudflare`
 
@@ -101,7 +106,7 @@ Void 会在需要时通过浏览器让你登录，并保存所选账户。在 CI
 
 使用过 `--skip-migrations` 之后，直连 Cloudflare 的部署历史会把已应用的迁移状态显示为 unknown。回滚代码不会逆转数据库变更。
 
-使用 API token 时，创建 Worker 需要 **Workers Admin**，更新 Worker 只需 **Workers Editor**。zone 与资源权限见 [Cloudflare CI 凭据](/docs/integrations/cloudflare)。第一次部署后请提交 `void.lock.json`，之后才能在其他机器或 CI 上使用。
+使用 API token 时，创建 Worker 需要 **Workers Admin**，更新 Worker 只需 **Workers Editor**。zone 与资源权限见 [Cloudflare CI 凭据](/docs/integrations/cloudflare)。第一次部署后请提交 `void.lock.json`，之后才能在其他机器或 CI 上使用。如果部署过程创建了 `void.config.ts`，请把该文件以及任何 `.gitignore` 变更一并提交。
 
 生产环境的服务端值请用 `void secret put <NAME>` 设置。本地 `.env` 的值永远不会被部署。部署前请运行 `void db generate` 并提交 schema 变更。
 
@@ -110,3 +115,43 @@ Sandbox 需要 [Workers Paid](https://dash.cloudflare.com/?to=/:account/workers/
 邮件方面，请设置 `email.from` 并在本地运行 `void email setup --platform cloudflare`。提交 lock 文件，并在 CI 中传入 `--require-email`。见[邮件配置](/docs/email/domains)。
 
 Access 凭据、Hyperdrive 权限、就绪检查与回滚，见 [Cloudflare 部署](/docs/integrations/cloudflare)。
+
+## `void deploy --platform cloudflare --preview <name>`
+
+把静态站点或 SPA 部署到它已有 Worker 上的一个独立 URL。你可以分享这个预览，而不改变生产流量、路由或计划任务：
+
+```sh
+void deploy --platform cloudflare --preview pr-64
+```
+
+使用与生产相同的 `--dir` 与 `--spa` 设置。要复用构建产物，请传 `--skip-build`，或用 `--dir` 指向已构建好的站点。
+
+第一次预览之前：
+
+- 先用 `void deploy --platform cloudflare` 把 Worker 部署到生产一次。预览永远不会创建 Worker。
+- 设置 Worker 名称：`void.config.ts` 中的 `cloudflare.name`，或 `wrangler.jsonc` 中的 `name`。
+- 用 `cloudflare.account_id`（`wrangler.jsonc` 中的 `account_id`）或 `CLOUDFLARE_ACCOUNT_ID` 固定账户。
+- 只通过路由或自定义域名提供服务的 Worker 需要 `preview_urls: true`。
+
+静态预览无法访问 Worker 的绑定、变量或密钥。
+
+名称请使用小写字母、数字与单个连字符，并以字母开头。`<name>-<worker>` 必须不超过 63 个字符。请按 pull request 命名预览，例如 `pr-64`。
+
+在 CI 中用 `--json` 获取预览 URL：
+
+```json
+{
+  "type": "preview",
+  "workerName": "my-app",
+  "previewName": "pr-64",
+  "previewUrl": "https://pr-64-my-app.my-team.workers.dev",
+  "deploymentId": "…",
+  "deploymentUrl": "https://…-my-app.my-team.workers.dev"
+}
+```
+
+把 `previewUrl` 分享给评审者。对同一个名称它保持不变，最新一次部署可能需要几秒钟才生效。可用时，在同一个 CI 作业中使用 `deploymentUrl`：它直接指向那次部署，且可能为 `null`。失败时命令以非零状态退出，把错误写入 stderr，并让 stdout 保持为空。
+
+预览 URL 是公开的。需要时请用 [Cloudflare Access](https://developers.cloudflare.com/workers/configuration/cloudflare-access/) 保护它们。Workers Free 每个 Worker 允许 100 个预览，Workers Paid 为 500；超出后 Cloudflare 会删除最久未部署的那个。
+
+用 [`void project preview delete`](/docs/reference/cli/project#void-project-preview-delete-name) 删除预览。GitHub Actions 工作流见 [Pull Request 预览](/docs/integrations/cloudflare#pull-request-预览)。

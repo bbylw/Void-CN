@@ -52,7 +52,3 @@ void platform install \
 在 CI 中，如果某个平台 Worker 曾通过 Cloudflare 控制台或 Cloudflare API 被改动过，或者它有一个没有 Void 部署记录的生效版本，那么 `upgrade`、`repair`、`enable`、`rollback` 与 `install --resume` 都会在改动平台 Worker 或暂停流量之前停止。参见[在 Void 之外改动过的平台 Worker](/docs/platform/installation/maintenance)。
 
 </Callout>
-
-## 定制平台
-
-要修改平台的实现或部署你自己的构建，请照[平台开发](/docs/platform/development)操作。它涵盖了本地开发、源码构建，以及 fork 的 CI。

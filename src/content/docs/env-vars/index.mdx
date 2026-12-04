@@ -9,6 +9,8 @@ import Callout from '@/components/docs/Callout.astro';
 
 在项目根目录创建 `env.ts`：
 
+如果 `package.json` 中包含 `"type": "commonjs"`，请改用 `env.mts`。
+
 ```ts title="env.ts"
 import { defineEnv, number, string, url } from 'void/env';
 

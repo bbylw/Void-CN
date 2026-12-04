@@ -90,7 +90,7 @@ export default defineConfig({
 
 客户端路由或默认语言版本的 catch-all 适合用 fallback。Void 路由主动返回的 `404` 仍然是 `404`。对于第三方框架，fallback 还可以替换框架自身的 `404` 响应。
 
-SPA 应用本来就会 fallback 到 `/index.html`。自定义的 fallback 规则先执行，未匹配的路径仍然使用 SPA 外壳，因此你不需要自己再加一条 `'/*': '/index.html'`。
+SPA 会在所有自定义 fallback 规则之后回退到 `/index.html`。
 
 ## `_redirects` 文件
 

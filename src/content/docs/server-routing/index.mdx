@@ -100,19 +100,21 @@ import { defineHandler } from 'void';
 export const GET = defineHandler((c) => c.html(renderToStaticMarkup(<h1>Hello!</h1>)));
 ```
 
-对于纯 API 应用、Vue 或 Svelte 应用，请额外安装 `hono` 作为依赖，并在 Vite 配置中启用 [Hono 的 JSX](https://hono.dev/docs/guides/jsx)：
+要在单个路由中使用 [Hono JSX](https://hono.dev/docs/guides/jsx)，请在文件顶部添加 `/** @jsxImportSource void/jsx */`。应用其他文件的 JSX 设置仍然生效。
+
+要在不使用其他 JSX 运行时的应用中全局使用 Hono JSX，请配置 `vite.config.ts`：
 
 ```ts title="vite.config.ts"
 import { defineConfig } from 'vite-plus';
 import { voidPlugin } from 'void';
 
 export default defineConfig({
-  oxc: { jsx: { runtime: 'automatic', importSource: 'hono/jsx' } },
+  oxc: { jsx: { runtime: 'automatic', importSource: 'void/jsx' } },
   plugins: [voidPlugin()],
 });
 ```
 
-这样 `c.html()` 就能直接接受 JSX：
+对于 TypeScript，请在 `compilerOptions` 中设置 `"jsx": "react-jsx"` 和 `"jsxImportSource": "void/jsx"`。不再需要单独的 Hono 依赖。`c.html()` 可以直接接受 Hono JSX：
 
 ```tsx title="routes/hello.tsx"
 import { defineHandler } from 'void';

@@ -220,7 +220,7 @@ interface RenderAssetTags {
 
 ## `defineHead<P>(handler)`
 
-为 `.server.ts` 文件里的页面 `head()` 导出提供类型安全包装。它返回 [`HeadConfig`](/docs/reference/api/types)。第一个参数获得 [`CloudContext`](/docs/reference/api/types) 类型，第二个参数通过泛型获得 props 类型。
+在页面的 `.server.ts` 文件中，当页面标题或元数据来自 loader 时，使用 `defineHead<Props>()`。回调会收到请求的 [`CloudContext`](/docs/reference/api/types) 与 loader props，并返回 [`HeadConfig`](/docs/reference/api/types)。下面这个例子里，浏览器标签页使用正在阅读的文章标题。
 
 ```ts
 import { defineHandler, defineHead } from 'void';

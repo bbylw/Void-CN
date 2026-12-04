@@ -5,13 +5,9 @@ description: Void 平台让团队把应用部署到一个共享的 Cloudflare �
 
 import Callout from '@/components/docs/Callout.astro';
 
-<Callout type="tip">
-  如果只是给自己部署，直接[部署到 Cloudflare](/docs/deployment)即可， 你不需要先安装平台。
-</Callout>
+在 Void 平台上，团队可以针对同一个 Cloudflare 账户运行 `void deploy`。你只需安装一次平台，选择一种登录方式（GitHub、Google、OIDC 或 Cloudflare Access），然后把它的 URL 分享出去。每位开发者连接该 URL，并用各自的登录信息部署。
 
-核心平台支持 GitHub、Google、通用 OIDC 与 Cloudflare Access 登录，支持 CLI 部署、D1、KV、R2、队列、定时任务、Workers AI、WebSocket、SSE、ISR、路由、日志与回滚。
-
-核心安装还包含托管的沙箱与邮件网关。配置共享邮件域名与 zone 后即启用邮件，加 `--custom-domains` 可开启[项目自定义域名](/docs/platform/installation/domains)。用户后台与托管的 GitHub 构建需要[自定义平台构建](/docs/platform/development)。
+如果你的应用需要邮件，请配置共享的邮件域名与 zone。如果只是把单个应用部署到自己的账户，可以直接[部署到 Cloudflare](/docs/integrations/cloudflare#部署到你自己的-cloudflare-账户)。
 
 ## 部署能力对比
 
@@ -23,6 +19,7 @@ import Callout from '@/components/docs/Callout.astro';
 | 路由规则、WebSocket、队列、Cron 与 ISR        | 支持                        | 支持                                                                                     |
 | D1、KV、R2 与经 Hyperdrive 的外部 SQL         | 支持                        | 支持                                                                                     |
 | Workers AI 与提供方请求                       | 你的账户与网关              | 安装方的网关与代理                                                                       |
+| 用于 `void/image` 的 Browser Run              | 你账户的绑定                | 通过代理使用平台账户；仅 Quick Actions，按计划计量                                       |
 | 运行时日志                                    | Cloudflare 实时 tail        | 保留的平台日志                                                                           |
 | 应用回滚                                      | Worker 版本                 | 保留的平台部署记录                                                                       |
 | 带类型的 Durable State 与原生 Durable Objects | 支持                        | 支持                                                                                     |
@@ -30,7 +27,7 @@ import Callout from '@/components/docs/Callout.astro';
 | 每次部署的安全审计                            | 不可用                      | 用 `--security-audits` 启用；需要 Workers Paid、Containers，以及 Workers AI 访问权或额度 |
 | 自定义应用域名                                | 支持                        | 用 `--custom-domains` 启用                                                               |
 | 生成的 GitHub 部署工作流                      | 支持                        | 使用你自己的 CI 与受限开发者令牌                                                         |
-| 用户后台与托管的 GitHub 构建                  | 不需要                      | 标准安装不包含                                                                           |
+| 用户后台与托管的 GitHub 构建                  | 不需要                      | 需要自定义安装                                                                           |
 
 <Callout type="info">
   团队平台需要 Workers for Platforms

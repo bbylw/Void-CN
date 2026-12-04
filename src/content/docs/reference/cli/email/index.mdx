@@ -126,7 +126,9 @@ void email domain remove <domain> [--project <name>]
 void email status --platform cloudflare
 ```
 
-检查 `email.from` 中配置的域名：权限、发信与邮件绑定；如果应用带有 `email/` 处理器，还会检查 routing 与处理器地址。当配置未完成或无法验证时以失败退出。只做发信的应用需要一个已完成开通的发信域名。带有收件处理器的应用在 Workers Free 上也可以就绪，但发信仅限已验证收件人；升级到 Workers Paid 后请运行 `void email setup --platform cloudflare`。
+用这个命令检查 `email.from` 中的域名是否已可以发信。它会检查你的权限与邮件绑定；如果应用带有 `email/` 处理器，还会检查 routing 与处理器地址。配置未完成或无法验证时，命令以非零状态退出。
+
+在 Workers Free 上，带有收件处理器的应用可以向已验证收件人发信。只做发信的应用需要一个已完成 Email Sending 开通的域名。升级到 Workers Paid 后请运行 `void email setup --platform cloudflare`。
 
 `void email status` 只读取你自己的 Cloudflare 账户，因此必须带 `--platform cloudflare`。在 Void 平台上请改用 `void email usage` 与 `void email destinations`。
 

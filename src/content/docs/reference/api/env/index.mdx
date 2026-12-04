@@ -7,7 +7,7 @@ description: 从 void/env 读取经过校验的环境变量值与绑定类型。
 
 ## `defineEnv(schema)`
 
-注册一个 env schema 并返回带类型的 [`env`](#env) 代理。Void 会自动发现 `env.ts`，在 dev/build/deploy 期间导入它，生成 `.void/env.d.ts`，在部署前校验生产环境的密钥，并在 worker 启动时校验各项取值。
+在 `env.ts` 中调用 `defineEnv()` 注册 schema，并返回带类型的 [`env`](#env) 对象。Void 会在部署前校验生产环境的密钥，并在 Worker 启动时检查各项取值。
 
 ```ts
 import { defineEnv, string, number, oneOf, url } from 'void/env';
@@ -34,7 +34,7 @@ const port = env.PORT;
 
 `void/env` 内置与 Standard Schema 兼容的辅助方法：`string()`、`number()`、`boolean()`、`url()`、`email()`、`oneOf([...])` 与 `json<T>()`。每个辅助方法都支持 `.optional()` 与 `.default(value)`。
 
-非 client 键属于服务端取值，在生产环境使用远端密钥存储。`VITE_*` 键是公开的、构建期的客户端取值。非法输入会被统一脱敏；存储方式不由 schema 修饰方法决定。
+非 client 键属于服务端取值，在生产环境使用远端密钥存储。`VITE_*` 键是公开的、构建期的客户端取值。校验错误会对非法取值做脱敏处理。
 
 ## 类型
 

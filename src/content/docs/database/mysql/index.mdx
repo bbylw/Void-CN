@@ -47,6 +47,14 @@ void db migrate
 void deploy
 ```
 
+### 认证日期列
+
+如果某个 auth 字段用来存生日，你可能需要保存 1970 年之前的日期。把 `database.authDateType` 设为 `"datetime"`，Void 就会生成 `DATETIME(3)` 列。新的 MySQL starter 已经使用该设置。省略它时，Void 会生成 `TIMESTAMP(3)`。
+
+要切换已有的数据库，请运行 `void db generate` 并检查迁移。先在与应用相同的会话时区下复制一份数据库试跑。在确认迁移并运行 `void db migrate` 应用之前，检查已存储的日期，包括会话过期时间。
+
+### 在 Cloudflare 上应用迁移
+
 直连 Cloudflare 部署时，请在运行 `void deploy --platform cloudflare` 的 shell 中导出生产环境的 `DATABASE_URL`。Void 用它来创建 Hyperdrive，并在上传 Worker 之前应用已签入的待处理迁移；它不会被写入 Worker 配置。
 
 同一时间只有一个迁移过程会改动数据库，无论它来自 `void db migrate`、`void db reset`、`void db seed` 在加载数据前执行的重置、`void deploy --platform cloudflare`，还是任何使用该数据库的项目的 `void deploy`。Better Auth 的表改动也在同一个过程内执行。另一个过程会等待它：用 `DATABASE_URL` 连接的命令最长等待约 20 秒，部署到 Void 平台的 `void deploy` 最长约 2 分钟，之后报错停下并提示你重试。

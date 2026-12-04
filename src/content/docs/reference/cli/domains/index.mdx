@@ -9,9 +9,13 @@ description: 为托管项目或直连 Cloudflare 的部署添加、删除与查�
 void domain add <hostname> [--project <name>]
 ```
 
-给已保存的目标添加一个自定义域名。托管的 Void 项目会打印 SaaS hostname 校验所需的 DNS 记录。直连 Cloudflare 的项目会添加一条 `custom_domain` 路由，并只同步路由配置本身，不改动 cron、queue 与 workflow 触发器；DNS 记录与 TLS 证书由 Cloudflare 在被固定账户的 zone 上管理。请先把遗留的单数 `route` 字段改成 `routes` 数组，否则添加域名可能遮蔽已有路由。
+如果想让应用在 `shop.example.com` 上提供服务，请运行：
 
-> 不支持通配符自定义主机名（`*.example.com`），请逐个注册子域名。
+```sh
+void domain add shop.example.com
+```
+
+托管的 Void 项目会打印 SaaS hostname 校验所需的 DNS 记录。直连 Cloudflare 的项目会添加一条 `custom_domain` 路由，并只同步路由配置本身，不改动 cron、queue 与 workflow 触发器；DNS 记录与 TLS 证书由 Cloudflare 在被固定账户的 zone 上管理。请先把遗留的单数 `route` 字段改成 `routes` 数组，否则添加域名可能遮蔽已有路由。请逐个注册子域名。
 
 ## `void domain delete`
 
@@ -37,4 +41,4 @@ void domain status <hostname> [--project <name>] [--verbose]
 
 显示域名校验与 TLS 证书状态，包括需要配置的 DNS 记录以及任何待办操作。校验与证书签发完成后，域名会自动激活。
 
-对直连 Cloudflare 的项目，status 报告的是该路由是否存在于 Void 生成的 Cloudflare 配置中，并不声称能查看远端证书签发状态——这部分由 Cloudflare 持有，在它的 dashboard 中查看。`--project` 仅对托管项目可用。
+对直连 Cloudflare 的项目，status 报告的是该路由是否配置在 `void.config.ts` 中。证书签发状态请在 Cloudflare dashboard 中查看。`--project` 选项仅对托管项目可用。

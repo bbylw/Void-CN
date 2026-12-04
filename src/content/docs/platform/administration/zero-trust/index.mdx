@@ -73,7 +73,7 @@ void project zero-trust reconcile
 
 ## 公开前扫描
 
-如果你开启了[项目公开前扫描](/docs/platform/administration/security-audits)，把受保护的项目设为公开不再立即生效。在对线上部署的扫描没有发现紧急问题之前，或在允许的人填写理由跳过扫描之前，项目保持受保护。请求等待期间部署仍然照常工作。
+启用[项目公开前扫描](/docs/platform/administration/security-audits#项目公开前扫描)后，`void project zero-trust public` 会开启一个请求。Void 扫描该项目的线上部署期间，应用保持受保护。扫描没有发现紧急问题之后，或获得授权跳过之后，它才能公开。请求处于打开状态期间，你的团队仍可继续部署。
 
 开启该门禁时，`void platform zero-trust disable` 与仅公开的配置会被拒绝。请先用 `void platform security public-gate off` 关闭它。在管理后台中，**Disable** 与仅公开选项不可用，**Make project public** 会提示项目要等扫描通过后才会公开。
 

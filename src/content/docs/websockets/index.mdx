@@ -74,7 +74,7 @@ export default defineRoom({
 
 ## 服务端 action
 
-房间可以声明一组具名 `actions`，让其他服务端代码带类型地调用它们。action 在房间自己的 Durable Object 内运行，因此可以主动关闭连接或广播，而不必等客户端发来一帧消息。
+假设用户在一个标签页中打开了 WebSocket，又在别处退出登录。你可以在撤销会话时立刻关闭该连接。给房间添加 `revokeSession` action，并在每个连接打开时保存已认证的会话 ID。
 
 ```ts title="routes/relay/[accountId].ws.ts"
 import * as v from 'valibot';
@@ -111,7 +111,7 @@ export default defineRoom({
 });
 ```
 
-在路由处理器、auth hook、队列消费者或 cron 任务里，用 `void/ws/server` 的 `getRoom()` 调用 action：
+现在，在撤销用户会话的代码中调用 `revokeSession`。在路由、auth hook、队列消费者或 cron 任务里，使用 `void/ws/server` 的 `getRoom()`：
 
 ```ts
 import { getRoom } from 'void/ws/server';
@@ -121,13 +121,13 @@ const room = getRoom('/relay/[accountId]', { params: { accountId } });
 const { closed } = await room.actions.revokeSession(session.id, 4001);
 ```
 
-`getRoom()` 定位的就是 `connect()` 会连上的同一个实例：传同样的路由模式与同样的 params，自定义 `key` 也会生效。它读取当前运行时的 env，因此在 Void 运行的任何处理器里都可用；在处理器之外调用时，把你手上已有的 bindings 对象传进去：`getRoom('/relay/[accountId]', { params: { accountId }, env: bindings })`。
+账户 ID 会选中浏览器用 `connect()` 加入的同一个房间，包括自定义的房间 `key`。返回值会告诉你该会话有多少个连接被关闭。
+
+`getRoom()` 会读取当前运行时的 env，因此在 Void 运行的任何处理器里都可用；在处理器之外调用时，把你手上已有的 bindings 对象传进去：`getRoom('/relay/[accountId]', { params: { accountId }, env: bindings })`。
 
 <Callout type="warn" title="只用服务端可信的状态匹配连接">
-  从 URL、查询串或客户端消息里读到的 session id 可以是客户端任意发送的值，据此撤销会关错
-  socket。请从 `getSession()` 或你自己的记录里取 id，在 `onConnect`
-  中存进连接状态，再由撤销会话的代码传入同一个 id。会话被撤销时想立刻关闭闲置的 socket，就声明一个
-  room action 并从撤销处调用它。
+  请在两端都使用来自 `getSession()` 或你自己记录的会话 ID。客户端可以在 URL 或消息里发送任意
+  ID，信任它可能会断开其他人的连接。
 </Callout>
 
 - 每个 action 参数都要写类型标注：入参与返回值由定义推导，未标注的参数是 `never`。
@@ -136,5 +136,3 @@ const { closed } = await room.actions.revokeSession(session.id, 4001);
 - 参数要跨越 Durable Object 边界，只能传 structured-clone 可序列化的数据，不要传回调或类实例。
 - 未知的 action 名或 handler 报错会让这次调用被 reject；未知路由、`defineWebSocket()` 路由或缺少参数则在联系任何 Durable Object 之前直接抛错。
 - 不要在同一个房间自己的 hook 里调用它的 action——那里直接用 `ctx.room`，从房间内部发起的调用会等待房间自身。
-
-action 不是端点。它们通过 Durable Object RPC 从你的 Worker 发起，浏览器请求或 WebSocket 消息都无法调用。

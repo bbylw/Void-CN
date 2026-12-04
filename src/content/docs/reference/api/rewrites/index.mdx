@@ -3,11 +3,13 @@ title: URL 重写
 description: 在不改变浏览器地址栏的情况下提供另一个路由的内容，并读取最初被请求的 URL。
 ---
 
-URL 重写会在另一个内部路径上重新派发当前请求，而浏览器地址栏保持不变。`c.rewrite()`、`c.originalUrl()` 与 `c.isRewritten()` 在 Void 运行时交给你的每个 Hono `Context` 上都可用。完整概览见[重写指南](/docs/edge/rewrites)，其中也包括 [`void.config.ts`](/docs/config) 里静态的 `routing.rewrites` / `routing.fallbacks`。
+使用 Hono context [重写请求](/docs/edge/rewrites)，或读取其原始 URL。
 
 ## `c.rewrite(destination)`
 
-在 `destination` 上重新派发当前请求并返回得到的 `Response`。浏览器地址栏不会变化——这是一次服务端内部的跳转。如果 `destination` 不带查询字符串，原始请求的查询串会被保留；如果 `destination` 自带查询字符串，它会替换原始查询串。`destination` 必须以 `/` 开头；已生成的路由会通过 `RewriteDestination` 类型自动补全，而任意字符串仍然可用于动态路径。
+在保持浏览器中原始 URL 不变的情况下，由另一条路由提供响应。例如 `c.rewrite("/search")` 会保留传入的查询串，而 `c.rewrite("/search?q=void")` 会用 `?q=void` 替换它。
+
+请使用以 `/` 开头的路径。[`RewriteDestination`](#rewritedestination) 会在编辑器中提示已知路由，也接受你在运行时拼接出的路径字符串。
 
 传入一个 [`RouteDestination`](/docs/reference/api/types) 对象，可以同时检查路由模式与其参数：
 
@@ -70,7 +72,7 @@ interface CloudContext {
 **注意事项：**
 
 - `destination` 必须以单个 `/` 开头，并指向一个内部路径。外部 URL、协议相对写法（`//host/...`）以及任何非路径绝对形式的值都会立即抛错——跨源调用请使用 `fetch()`。
-- 若目标路径的最后一段以已知的静态资源扩展名结尾（例如 `/hero.png`、`/app.css`、`/data.json`），在重新派发之前会抛出 `VoidAssetRewriteError`（从 `"void"` 导出）。运行时重写无法访问静态资源——请改用静态的 `routing.rewrites` 规则，或 `_redirects` 中的 `200!` 条目。`.html` 有意不在这条限制内，因为 `.html` 路径可能是合法的路由处理器。见[重写](/docs/edge/rewrites)。
+- 若目标路径的最后一段以已知的静态资源扩展名结尾（例如 `/hero.png`、`/app.css`、`/data.json`），在重新派发之前会抛出 `VoidAssetRewriteError`（从 `"void"` 导出）。运行时重写无法访问静态资源——请改用静态的 `routing.rewrites` 规则，或 `_redirects` 中的 `200!` 条目。`.html` 路由是允许的。见[重写](/docs/edge/rewrites#运行时-rewrite-到不了静态资源)。
 - 中间件会在每一次重写跳转上重新执行。请用 `c.isRewritten()` 守卫副作用。
 - 通过 `Link` 进行的客户端 SPA 导航不会触发服务端重写，只有完整的 HTTP 请求才会。
 - 要清除被重写过的 [ISR 缓存条目](/docs/edge/revalidation)，请对目标路径做一次缓存清除。
@@ -110,5 +112,3 @@ import type { RewriteDestination } from 'void/routes';
 
 - 作为 `c.rewrite()` 的参数类型，除非开启了 `routing.typedRoutes`。
 - 作为 [`void.config.ts`](/docs/config) 里 `routing.rewrites` 与 `routing.fallbacks` 中 `destination` 条目的类型。
-
-与 [`RouteMap`](/docs/reference/api/types) 一样，`RewriteDestination` 位于虚拟模块 `void/routes` 中，并在路由变化时刷新。

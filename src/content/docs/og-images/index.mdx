@@ -1,0 +1,81 @@
+---
+title: Open Graph 图片
+description: 为每篇文章生成各自的社交预览图。
+---
+
+当有人分享文章时，社交应用会读取页面的 `og:image` 标签并抓取该 URL。为每篇文章提供一个图片路由，预览图就能显示正确的标题与作者。
+
+## 创建图片路由
+
+从 `routes/og/[slug].ts` 返回 `OgImageResponse`。它渲染与 `ImageResponse` 相同的 [HTML 模板](/docs/reference/api/html)和 [Hono JSX](/docs/image-generation#用-jsx-渲染)，默认尺寸为 1200 × 630。
+
+```ts
+// routes/og/[slug].ts
+import { defineHandler } from 'void';
+import { html } from 'void/html';
+import { OgImageResponse } from 'void/image';
+import { getPost } from '../../src/posts.ts';
+
+export const GET = defineHandler(async (c) => {
+  const slug = c.req.param('slug');
+  const post = slug && (await getPost(slug));
+  if (!post) {
+    return c.notFound();
+  }
+
+  return new OgImageResponse(
+    html`<article style="height: 100%; padding: 80px; background: #0f172a; color: white">
+      <h1 style="font-size: 72px">${post.title}</h1>
+      <p style="font-size: 36px">${post.author}</p>
+    </article>`,
+  );
+});
+```
+
+打开 `/og/hello-world`，就能看到 slug 为 `hello-world` 的文章 PNG。图片 URL 必须无需登录即可访问，社交应用才能抓取。本地开发与部署的说明参见[图片在哪里渲染](/docs/image-generation#图片在哪里渲染)。
+
+## 把图片加入页面
+
+如果 loader 返回了 `post`，可以在 [`head()`](/docs/pages-routing/head)中使用它，让页面与预览图使用相同的标题。把 `og:image` 指向你刚创建的路由：
+
+```ts
+// pages/posts/[slug].server.ts
+import { defineHead } from 'void';
+
+interface Props {
+  post: { title: string; slug: string; description: string; author: string };
+}
+
+export const head = defineHead<Props>((c, { post }) => ({
+  title: post.title,
+  meta: [
+    { property: 'og:type', content: 'article' },
+    { property: 'og:title', content: post.title },
+    { property: 'og:description', content: post.description },
+    { property: 'og:url', content: c.req.url },
+    { property: 'og:image', content: `/og/${encodeURIComponent(post.slug)}` },
+    { property: 'og:image:width', content: '1200' },
+    { property: 'og:image:height', content: '630' },
+    { property: 'og:image:alt', content: `${post.title} by ${post.author}` },
+    { name: 'twitter:card', content: 'summary_large_image' },
+  ],
+}));
+```
+
+Void 会使用传入的请求把图片路径扩展为绝对 URL。对于[预渲染页面](/docs/pages-routing/head#社交预览-url)，请提供完整的公开 URL，因为构建时没有请求。
+
+## 图片尺寸
+
+默认尺寸适用于大多数横向预览。要生成方形缩略图，请把 `{ width: 600, height: 600 }` 作为第二个参数传入，并同时更新页面元数据中的尺寸。对于方形的 X 卡片，使用 `twitter:card="summary"`。
+
+如果某个服务需要不同的裁剪，请为它提供单独的路由，并把对应的图片标签指向那里。例如，`twitter:image` 可以指向 1200 × 600 的卡片，而 `og:image` 为其他服务指向 1200 × 630 的版本。
+
+## 缓存
+
+生产环境中，`OgImageResponse` 会设置 `Cache-Control: public, max-age=86400`。浏览器可以在 24 小时内复用同一个 URL。社交应用可能保留预览图更久。如果封面发生变化且需要读者立即看到，请给它一个新的 URL 并更新 `og:image`。清除 Void 的缓存不会移除社交应用中的副本。
+
+可以覆盖 `headers` 来选择不同的有效期。开发环境默认没有缓存头。要避免其他访客请求同一封面时重复渲染，请[在边缘缓存该路由](/docs/image-generation#缓存生成的图片)。
+
+## 等待渲染完成
+
+需要字节而不是 HTTP 响应时，请使用 `renderOgImage(content, options?)`。它接受相同的[渲染选项](/docs/image-generation#选项)，默认尺寸为 1200 × 630。请 await 它，以便在发送响应头之前[处理渲染错误](/docs/image-generation#等待渲染完成)。如果在 `Response` 中返回字节，请设置其内容类型与缓存策略。

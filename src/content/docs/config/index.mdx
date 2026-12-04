@@ -57,7 +57,7 @@ TypeScript 会提供编辑器补全与检查，Void 在运行时还会再次校�
 { "sourceDir": "src" }
 ```
 
-有了这个配置，Void 会读取 `src/pages`、`src/routes`、`src/db/schema.ts`、`src/db/migrations`、`src/auth.ts` 与 `src/env.ts`。而 `void.config.ts`、`vite.config.ts`、`package.json`、`tsconfig.json`、`public/` 以及仅本地使用的 `.env` 等项目文件仍留在项目根目录。Void 不会同时扫描两处：如果 dev/build 期间两处都存在源码约定，请删除其中一份，让生效的源码树唯一。
+设置 `sourceDir: "src"` 后，Void 从 `src/pages` 读取页面、从 `src/routes` 读取路由，并从 `src/db/schema.ts` 与 `src/db/migrations` 读取数据库文件。请把 `auth.ts` 与 `env.ts` 也放进 `src/`。根目录再出现一份相同的源码约定会导致构建报错。`workflows/`、`public/`、`void.config.ts`、`vite.config.ts`、`package.json`、`tsconfig.json` 以及仅本地使用的 `.env` 仍留在项目根目录。
 
 ## ai
 
@@ -139,7 +139,7 @@ TypeScript 会提供编辑器补全与检查，Void 在运行时还会再次校�
 | `"pg"`    | 通过 Hyperdrive 使用 PostgreSQL；数据库自带 |
 | `"mysql"` | 通过 Hyperdrive 使用 MySQL；数据库自带      |
 
-`database` 也可以写成对象，用来指定方言，以及 `void/db` 查询与 `void db` 命令在未声明列名时采用的命名方式：
+`database` 也可以写成对象，用来设置数据库选项：
 
 ```json title="void.config.json"
 { "database": { "dialect": "pg", "casing": "snake_case" } }
@@ -150,6 +150,7 @@ TypeScript 会提供编辑器补全与检查，Void 在运行时还会再次校�
 | `dialect`         | `"sqlite"`（默认）、`"pg"`、`"mysql"` | 数据库后端。`"sqlite"` 即 D1                                                                                                                                  |
 | `casing`          | `"snake_case"`、`"camelCase"`         | [Drizzle 命名风格](https://orm.drizzle.team/docs/sql-schema-declaration#camel-and-snake-casing)，作用于 `void/db` 查询与 `void db` 命令。省略时以键名作为列名 |
 | `readReplication` | `boolean`（可选）                     | 仅 D1。部署时开启（`true`）或关闭（`false`）[读复制](/docs/database/d1)。省略则保留现有设置，新数据库默认关闭                                                 |
+| `authDateType`    | `"timestamp"`、`"datetime"`           | 仅 MySQL。为生成的 [auth 日期列](/docs/database/mysql)使用的类型。省略时使用 `TIMESTAMP(3)`。新的 MySQL starter 会设为 `"datetime"`。                           |
 
 使用外部数据库时：
 
@@ -225,6 +226,16 @@ pages 模式下站点级的 HTML `<head>` 默认值。用于设置标题模板�
 { "output": "static" }
 ```
 
+## precompress
+
+在服务端构建中，为 `dist/client/assets` 下至少 1 KiB 的可压缩文件保存 Brotli 与 gzip 副本，并提供给接受这些编码的客户端。适用于 `target` 为 `"node"` 与 `"bun"` 的情况，此时默认开启。在其他目标上设为 `true` 会报错。Cloudflare 会自行压缩响应，Deno 构建则以未压缩形式提供资源。
+
+增加的构建时间会随客户端 JavaScript 与 CSS 的体积增长。如果前面已有会压缩响应的 CDN 或反向代理，这些副本不会带来额外收益，可以关闭：
+
+```json
+{ "target": "node", "precompress": false }
+```
+
 ## remote
 
 本地开发期间使用某个已部署 Void 项目的 D1、KV 与 R2 资源。写入会影响真实数据。见[远程开发](/docs/remote-dev)。
@@ -286,7 +297,7 @@ Sandbox 需要 [Workers Paid](https://dash.cloudflare.com/?to=/:account/workers/
 
 非 Cloudflare 目标会禁用 CF 绑定导入（`void/db`、`void/kv`、`void/auth`、`void/storage`、`void/ai`、`void/sandbox`、`void/env`）。在非 CF 目标下导入其中任何一个都会产生编译期错误。基于文件的路由、中间件与 `void/client` 都照常工作。
 
-Void 托管的 WebSocket 路由文件（`*.ws.ts`）仅限 Cloudflare，因为它们会编译成 Durable Objects。`void/ws` 子路径本身在非 CF 目标上不封闭，这样客户端的 `connect()` 代码仍可以在具备类浏览器 `WebSocket` 的运行时中被打包。
+WebSocket 路由文件（`*.ws.ts`）需要 Cloudflare。浏览器客户端可以在任何服务端目标上使用 `void/ws` 的 `connect()`。
 
 ```json title="void.config.json"
 { "target": "node" }
@@ -294,13 +305,15 @@ Void 托管的 WebSocket 路由文件（`*.ws.ts`）仅限 Cloudflare，因为�
 
 ## storage.locationHint
 
+如果你的用户主要在亚太地区，可以要求 Cloudflare 在离他们较近的位置创建应用的 R2 桶。请在首次使用 R2 的部署之前设置 `locationHint`。直连 Cloudflare 与 Void 平台部署都适用。
+
 ```json title="void.config.json"
 { "storage": { "locationHint": "apac" } }
 ```
 
 无论是在 Void 平台还是直连 Cloudflare 部署，都可以为 Void 创建的 R2 桶选择一个优先区域，可选 `apac`（亚太）、`eeur`（东欧）、`enam`（北美东部）、`weur`（西欧）、`wnam`（北美西部）、`oc`（大洋洲）。这些只是[尽力而为的位置提示](https://developers.cloudflare.com/r2/reference/data-location/)，不构成数据驻留保证。
 
-项目设置优先于平台默认值；两者都没有时由 Cloudflare 自动选择。只影响新建的桶：修改提示不会移动或替换已有的桶，不使用 R2 的应用也不会创建桶。
+Void 优先使用项目设置的提示，其次使用平台默认值；两处都没有设置时由 Cloudflare 选择位置。之后修改提示不会移动已有的桶。Void 只为使用 R2 的应用创建桶。
 
 ## worker
 
@@ -343,7 +356,7 @@ Cloudflare Workers 的设置，包括 `void init` 固定的 `compatibility_date`
 
 ## cloudflare
 
-用于直连 Cloudflare 构建与部署的完整 Cloudflare Worker 配置。自定义绑定、`name`、`account_id`、routes、services、vars、迁移以及其他任何 Cloudflare 字段都写在这里。Void 会把这些字段透传给生成的 Cloudflare 构建配置。你在此处编辑的设置，优先级高于 Void 先前记录在 `void.lock.json` 中的值。
+用于直连 Cloudflare 构建与部署的完整 Cloudflare Worker 配置。自定义绑定、`name`、`account_id`、routes、services、vars、迁移以及其他任何 Cloudflare 字段都写在这里。你在此处编辑的设置，优先级高于 Void 先前记录在 `void.lock.json` 中的值。
 
 ```ts
 // 在 defineConfig({ ... }) 内
@@ -382,7 +395,7 @@ export default defineConfig({
 
 ### deploy.cloudflare.mode
 
-直连 Cloudflare 部署默认使用 `staged`：Void 会先把新 Worker 检查一遍，再把它接入生产流量。如果 Cloudflare 无法为某个已存在的 Durable Object Worker 做 staged 部署，请在审阅待处理的 Worker 与数据库变更之后选择 `atomic`：
+Void 对直连 Cloudflare 部署使用 `staged`，并在新版本开始接收流量之前完成检查。如果 Cloudflare 无法为带有 Durable Objects 或 Workflows 的 Worker 做 staged 部署，请先审阅待处理的代码与数据库变更，再把模式设为 `atomic`，让新版本在检查之前就接收流量：
 
 ```ts
 // 在 defineConfig({ ... }) 内
@@ -600,9 +613,12 @@ SvelteKit、Nuxt、Analog 与 Astro 使用它们自己的错误页面，会忽�
 | `kv`      | `KV`      | `KVNamespace` | `"kv": "MY_KV"`          |
 | `storage` | `STORAGE` | `R2Bucket`    | `"storage": "MY_BUCKET"` |
 | `ai`      | `AI`      | `Ai`          | `"ai": "MY_AI"`          |
+| `browser` | `BROWSER` | `BrowserRun`  | `"browser": "RENDERER"`  |
 | `email`   | —         | —             | 只能是布尔值             |
 
 自定义绑定名在开发与部署期间都适用于 `void/db`、`void/kv` 与 `void/storage`。自定义 AI 名称在直连 Cloudflare 部署时也适用于 `void/ai`；托管的 Workers AI 使用平台的代理。
+
+`browser` 控制 [`void/image`](/docs/image-generation) 渲染时使用的 Browser Run 绑定。导入 `void/image` 会自动启用它。如果你的应用只使用[第三方渲染器](/docs/image-generation#第三方渲染器)渲染图片，可以把它设为 `false`。`cloudflare.browser` 绑定优先。
 
 `email` 是一个布尔功能开关。设为 `true` 可以在没有 `void/email` 导入的情况下启用[邮件](/docs/email)与本地收件箱，设为 `false` 则关闭两者。在 Void 平台上，发送走平台代理。直连 Cloudflare 配置时会在 `void.lock.json` 中记录一个 `SEND_EMAIL` 绑定；见 [`email`](#email) 一节。
 
@@ -641,7 +657,7 @@ SvelteKit、Nuxt、Analog 与 Astro 使用它们自己的错误页面，会忽�
 
 ### inference.outputDir
 
-静态部署的输出目录，相对项目根目录。只在 `inference.appType` 为 `"spa"` 或 `"static"` 时有意义。默认为 `"dist"`；项目依赖 `void` 时为 `"dist/client"`，因为 `voidPlugin()` 把浏览器文件写在那里，而服务端文件写到 `dist/ssr`。
+当 `inference.appType` 为 `"spa"` 或 `"static"` 时，把它设为构建输出目录，相对项目根目录。默认是 `dist`。在依赖 `void` 的应用中，默认是 `dist/client`，`voidPlugin()` 会把浏览器文件构建到那里。
 
 ## CLI 命令速查
 

@@ -33,7 +33,7 @@ export default defineQueue<Message>(async (batch, env) => {
 
 ## 发送消息
 
-从 `void/queues` 导入带类型的队列代理来发送消息。每个队列都作为与名字相同的属性提供，其类型完全来自消费者的 `defineQueue<T>` 泛型。
+通过与队列名相同的属性发送消息。TypeScript 会按消费者的 `defineQueue<T>` 类型检查每条消息。
 
 ```ts title="routes/api/orders.ts"
 import { defineHandler } from 'void';
@@ -113,7 +113,7 @@ export default defineQueue<Message>(async (batch, env) => {
 
 这些选项要在队列文件里直接导出成整数字面量，例如 `export const maxRetries = 5`；不支持计算得到的值和再导出，多个队列共用的设置请在每个文件里各写一遍。
 
-当消费者要调用限速 API 或其他需要限制并行度的服务时设置 `maxConcurrency`：`maxBatchSize` 限制每批的消息数，`maxConcurrency` 限制同时运行的批次数。它对直连 Cloudflare 与 Void 托管两种部署都生效；省略它则由 Cloudflare 自动伸缩，参见 Cloudflare 的 consumer concurrency 文档。Void 托管部署要求平台版本 1.10.0 或更高。
+如果示例中的邮件服务一次能处理两个批次，请导出 `maxConcurrency = 2`。Cloudflare 仍会在每批中投递最多 `maxBatchSize` 条消息。参见[消费者并发](https://developers.cloudflare.com/queues/configuration/consumer-concurrency/)。Void 托管部署要求平台版本 1.10.0 或更高。
 
 <Callout type="warn" title="死信队列">
   Void 托管的队列不配置死信队列。没有死信队列时，Cloudflare 会永久删除耗尽重试次数的消息，参见
@@ -132,9 +132,7 @@ export default defineQueue<Message>(async (batch, env) => {
 
 ## 本地开发
 
-在原生 Void 应用中，通过队列绑定发送消息会自动在 Miniflare 中调用消费者。本地投递使用与生产环境相同的处理器。
-
-你也可以手动派发一个批次，向 Void 暴露的开发端点发送 POST 请求：
+在原生 Void 应用中，开发服务器上向 `queues.emails` 发送消息会运行你的邮件消费者。要尝试某个特定批次，请把它发送到本地队列端点。
 
 ```text title="POST /__void/queue"
 Content-Type: application/json
@@ -142,13 +140,13 @@ Content-Type: application/json
 { "queue": "<queue-name>", "messages": [{ "id": "1", "timestamp": <unix_ms>, "body": <any>, "attempts": 1 }] }
 ```
 
-该端点需要一个本地开发触发令牌。Void 会在开发服务器启动时打印一条可直接粘贴的 curl 命令。在 `vp preview` 与 `vite preview` 中无法使用开发环境的触发器。
+启动开发服务器，复制它打印的 `curl` 命令。该命令包含本地端口与触发令牌。下面的示例向 `emails` 消费者发送一封订单确认邮件。
 
 ```bash
 curl -X POST http://localhost:5173/__void/queue \
   -H "Content-Type: application/json" \
   -H "x-void-dev-trigger: <printed-token>" \
-  -d '{"queue":"my-queue","messages":[{"id":"1","timestamp":'$(date +%s000)',"body":{"hello":"world"},"attempts":1}]}'
+  -d '{"queue":"emails","messages":[{"id":"1","timestamp":'$(date +%s000)',"body":{"to":"alice@example.com","subject":"Order confirmed"},"attempts":1}]}'
 ```
 
-在受支持的元框架中，可以使用 `/__void/queue` 手动测试消费者。它运行在框架适配器的开发运行时中，使用该适配器的绑定。在这种模式下，向队列绑定发送消息不会自动调用消费者。
+在受支持的元框架中，请使用开发端点以框架的绑定运行消费者。仅本地发送不会运行它。手动触发器只在开发服务器中可用。

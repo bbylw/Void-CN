@@ -32,9 +32,9 @@ action 之后中间件不会再次运行。要更新[共享数据](/docs/pages-r
 
 ## Form
 
-把 `Form` 与 `useForm` 搭配使用来提交取值。提交失败时，输入框保持可编辑。出现错误时，`Form` 会在字段上方显示一条提示：有 `form.error` 时显示 action 错误，否则把 `form.errors` 里的消息拼在一起。
+`Form` 提交你用 `useForm` 管理的取值。例如，下面的表单把姓名与邮箱发送到 `/users` action。如果 action 拒绝了邮箱，用户可以改正后再次提交，无需重新输入姓名。
 
-`Form` 从你的适配器导入。传入 `form`，可选地把 `method` 设为 `"put"`、`"patch"` 或 `"delete"`，默认为 `"post"`。需要自定义 action 错误文案时使用 `renderError`（在 Svelte 中是一段代码片段）。无论是否用了 `renderError`，字段消息都通过这条提示展示。
+从适配器导入 `Form`，并把 `form` 对象传给它。默认方法是 `"post"`。其他 action 请把 `method` 设为 `"put"`、`"patch"` 或 `"delete"`。
 
 ## `useForm`
 
@@ -127,7 +127,9 @@ export default function CreateUser() {
 }
 ```
 
-类型来自配套 `.server.ts` 文件中 action 的 `withValidator()` schema。如果没有定义校验器，body 类型回退为 `Record<string, unknown>`，但你仍然拥有 URL 自动补全。
+`index.server.ts` 中的校验器为 `name` 与 `email` 提供类型。没有校验器时仍然有 URL 补全，body 类型为 `Record<string, unknown>`。
+
+`Form` 会在输入框上方用一条提示显示 `form.error`。如果 action 没有错误，它会在同一条提示里合并 `form.errors` 的字段消息。用 `renderError` 自定义 action 错误文案（Svelte 中为代码片段）。字段消息仍会出现在提示中。
 
 ### `useForm` API
 
@@ -150,7 +152,7 @@ export default function CreateUser() {
 | `clearErrors(...fields)`         | 清除校验错误。字段名可自动补全。清除父字段也会清除其嵌套字段的错误。                                                                                   |
 | `clearError()`                   | 清除 `error`。                                                                                                                                         |
 
-客户端校验用 `setError()`。编辑某个取值会清除它的错误，并清除随之改变的嵌套取值的错误；未改动的字段保留原有错误。
+对于嵌套字段，调用 `form.setError('profile.name', '请输入姓名')`。编辑该姓名会清除它的错误，并保留其他字段的错误。调用 `form.clearErrors('profile')` 可以清除整个 profile 的错误。
 
 在 React 中原生表单提交用 `form.post`、`form.put`、`form.patch` 或 `form.delete` 作为原生 form action。需要可 await 的变更时，用 `action()`。在 Vue、Svelte 与 Solid 中，表单提交返回 `Promise<void>`；请捕获抛出的错误或使用框架的错误处理。
 

@@ -3,14 +3,9 @@ title: Astro
 description: 在 Astro 应用里接入 Void，获得资源探测、带类型的数据库查询、迁移与部署能力。
 ---
 
-import Callout from '@/components/docs/Callout.astro';
+把 Void 用在 [Astro](https://astro.build/) 应用里，可以获得资源探测、带类型的数据库查询以及迁移能力。
 
-把 Void 用在 [Astro](https://astro.build/) 应用里，可以获得资源探测、带类型的数据库查询以及迁移能力。Astro 保留自己的构建流程和 Cloudflare 集成，Void 则接入它的 Vite 配置。
-
-<Callout type="warn" title="需要 Astro 7">
-  必须使用 [Astro 7+](https://astro.build/blog/astro-7/)，因为 Void 需要 Vite 8。此外还要在
-  Cloudflare 配置的 `compatibility_flags` 中开启 `"nodejs_als"`。
-</Callout>
+请使用 [Astro 7 或更高版本](https://astro.build/blog/astro-7/)。
 
 ## 接入步骤
 
@@ -42,8 +37,6 @@ export default defineConfig({
 
 ### 4. 创建 `void.config.ts`
 
-开发与部署期间，Void 都用这份配置来驱动 Cloudflare 适配器：
-
 ```ts
 import { defineConfig } from 'void/config';
 
@@ -61,15 +54,22 @@ export default defineConfig({
 ### 5. 部署
 
 ```bash
-void auth login
+void connect --platform cloudflare
 void deploy
+```
+
+`void connect` 会让你登录 Cloudflare、询问使用哪个账户，并把它保存为部署目标。要改为部署到你们团队运行的 Void 平台，参见[部署](/docs/deployment)。
+
+在你自己的 Cloudflare 账户上，Void 会把 Astro 应用部署为 Worker，而只有当某个路由设置 `export const prerender = false` 或 `output` 为 `'server'` 时，Astro 才会构建 Worker。如果所有页面都是预渲染的（这是 Astro 的默认行为），请改为构建站点并部署其文件：
+
+```bash
+npm run build
+void deploy --dir dist/client
 ```
 
 ## 使用 Void 能力
 
-只要使用 Astro 7+ 并开启 `nodejs_als`，多数 [Void 平台能力](/docs/app-types)在本地开发和生产中都能在 Astro 里工作。
-
-Void 托管的认证暂不支持框架模式，目前请直接使用 Better Auth 官方的 Astro 集成。
+在服务端渲染的页面与 API 路由中使用 Void 资源。认证请使用你框架的 Better Auth 集成。
 
 访问运行时绑定的页面与 API 路由必须退出预渲染：
 
@@ -81,7 +81,7 @@ export const prerender = false;
 
 ### 数据库
 
-在 API 路由与服务端代码中使用 `void/db`：
+对于一个返回当前用户列表的 API 路由，请在每次请求时查询 `users` 表。
 
 ```ts
 import { users } from '@schema';
@@ -98,15 +98,13 @@ export const GET: APIRoute = async () => {
 
 ### 其他资源
 
-在服务端代码中使用 [KV](/docs/kv)、[对象存储](/docs/storage) 与 [AI](/docs/ai)，导入方式和 Void 应用完全相同。在 `crons/` 中添加 [cron 任务](/docs/jobs)，在 `queues/` 中添加[队列消费者](/docs/queues)。
+KV、存储、AI、cron 任务与队列等能力参见[支持的资源与后台任务](/docs/frameworks#能力与限制)。
 
 ### 环境变量
 
 在 `env.ts` 中声明变量，用 `import { env } from "void/env"` 读取。本地取值、生产密钥以及公开的 `VITE_*` 值参见[环境变量](/docs/env-vars)。
 
-Void 在为客户端暴露的 schema 键名上始终使用 `VITE_*`，Astro 项目也一样。Astro 自己的 `PUBLIC_*` 约定仍然适用于直接访问 `import.meta.env` 的场景，但它不会改变 `void/env` 的服务端/客户端边界。
-
-访问环境变量时，`void/env` 取代 [`astro:env`](https://docs.astro.build/en/guides/environment-variables/)。需要直接访问原始绑定（D1、KV、R2 等）时，使用 `cloudflare:workers` 里的 `env`。
+Void schema 中的公开键名请使用 `VITE_*`。Astro 的 `PUBLIC_*` 前缀适用于 `import.meta.env`。
 
 ## 直接访问绑定
 

@@ -247,7 +247,7 @@ const usersWithPosts = await db.query.users.findMany({
 
 当你想在代码里生成种子数据时，使用 `db/seed.ts`。导出一个默认函数或名为 `seed` 的函数。
 
-种子文件与 schema 模块可以导入项目 `tsconfig.json` 里的路径别名（例如 `@schema` 与 `@auth-schema`），包括通过动态 `import()` 导入。如果你的 tsconfig 继承了 `.void/tsconfig.json`，在全新克隆的仓库里填充种子前请先运行 `void prepare`。
+在种子文件与 schema 模块中可以使用应用的 TypeScript 别名。例如，像在路由里一样从 `@schema` 导入表，动态 `import()` 同样可用。如果你的 `tsconfig.json` 继承了 `.void/tsconfig.json`，在全新克隆的仓库里填充种子前请先运行 `void prepare`。
 
 ```ts title="db/seed.ts"
 import { defineSeed } from 'void/seed';

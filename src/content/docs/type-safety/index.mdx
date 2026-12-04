@@ -8,17 +8,11 @@ import ApiTable from '@/components/docs/ApiTable.astro';
 
 ## 类型管道
 
-- **数据库类型**来自你的 [Drizzle schema](/docs/database)，列类型在编译期就是已知的。
-- **路由处理器**：返回类型与校验器 schema 会生成 `RouteMap`，类型化 fetch 客户端消费它。
-- **页面 loader**：返回类型通过 `InferProps` 流入页面组件作为 props。
-- **页面 action**：校验器 schema 流入 `useForm` 与 `action()`，提供带类型的数据、错误与 URL 自动补全。
-- **URL 与导航**：路由模式来自文件名（`[id]`、`[...slug]`），`routeUrl()`、`Link`、`useParams()` 与 `c.redirect()` 都在这些模式上做检查。
-
-所有生成的类型都位于 `.void/`，并在源文件或 schema 变化时自动更新。
+你的 [Drizzle schema](/docs/database#定义-schema) 会为查询提供类型。处理器的返回类型与校验器会为通过[类型化 fetch](/docs/typed-fetch) 发起的请求提供类型。
 
 ## 数据库 → 处理器 → 客户端
 
-类型从 Drizzle schema 经由处理器流向客户端，全程无需手写标注：
+选择处理器要返回的字段：
 
 ```ts title="routes/api/users.ts"
 export const GET = defineHandler(async (c) => {
@@ -44,7 +38,7 @@ await fetch('/api/users', {
 });
 ```
 
-Drizzle schema 一次定义了数据库列、运行时校验、处理器输入类型与客户端类型检查。对于不对应任何表的端点，使用任意 [Standard Schema](https://standardschema.dev) 库即可。
+对于不对应任何表的端点，使用任意 [Standard Schema](/docs/server-routing#手写校验器) 库即可。
 
 ## Loader → 页面 Props
 
@@ -116,7 +110,7 @@ const url = routeUrl('/users/[id]', {
 // /users/42?tab=activity#details
 ```
 
-TypeScript 会检查路由是否存在以及必需的参数名。参数值可以是字符串或数字，会被自动做 URL 编码；query 值支持字符串、数字、布尔与数组，数组展开为重复键，`null` 与 `undefined` 被省略。
+TypeScript 会检查路由、必需的参数名，以及目标页面的 query schema。参数值可以是字符串或数字，会被自动做 URL 编码；query 值支持字符串、数字、布尔与数组，数组展开为重复键，`null` 与 `undefined` 被省略。
 
 返回的字符串可以交给 `Link`、普通 `<a>` 或 `c.redirect()`。程序化导航与 `c.rewrite()` 也可以直接接受目标对象，检查与编码方式和 `routeUrl()` 一致：
 
@@ -167,6 +161,66 @@ import type { PageParams } from 'void/routes';
 const { slug } = c.req.param() as PageParams<'/posts/[slug]'>;
 ```
 
+### 页面查询
+
+假设一个付款页面可以显示已支付或待处理的发票。导出它的 `query` schema 来为指向该页面的链接提供类型，并把 schema 传给 loader 以校验传入的请求：
+
+```ts
+// pages/admin/payments.server.ts
+import { defineHandler } from 'void';
+import { z } from 'zod';
+import { listPayments } from '../../lib/payments';
+
+export const query = z.object({
+  status: z.enum(['paid', 'pending']),
+  page: z.coerce.number().default(1),
+});
+
+export const exposeQuery = true;
+
+export const loader = defineHandler.withValidator({ query })(async (c, { query }) => {
+  return { payments: await listPayments(query) };
+});
+```
+
+现在指向 `/admin/payments` 的链接必须包含 `status`。TypeScript 会在 `routeUrl()`、`router.visit()` 与 `c.redirect()` 中检查 query，包括内联对象里拼错的键：
+
+```ts
+import { routeUrl } from 'void/routes';
+
+routeUrl('/admin/payments', { query: { status: 'paid' } });
+routeUrl('/admin/payments', { query: { statsu: 'paid' } }); // 类型错误：没有这个键
+routeUrl('/admin/payments', { query: { status: 'void' } }); // 类型错误：不在 schema 中
+routeUrl('/admin/payments'); // 类型错误：`status` 是必需的
+```
+
+如果目标可能是多个具有不同 query schema 的路由之一，请在把 query 传给 `routeUrl()` 之前先收窄路径。
+
+像 `?tag=books` 这样的 URL 会给校验器一个字符串；`?tag=books&tag=music` 会给它一个数组。对于允许多个标签的筛选器，请在 schema 中同时接受两种形式。仅接受数组的 query 字段在链接中至少需要两个值。
+
+设置 `exposeQuery = true` 后，页面及其布局可以通过 `usePageQuery()` 读取校验后的值。传入页面模式即可获得其输出类型。把这些值作为 props 传给岛屿。
+
+```ts
+import { usePageQuery, useRouter } from '@void/react'; // @void/vue、@void/svelte、@void/solid
+
+const router = useRouter();
+const query = usePageQuery<'/admin/payments'>();
+// { status: 'paid' | 'pending'; page: number }
+
+function showPending() {
+  return router.visit({
+    pathname: '/admin/payments',
+    query: { ...query, status: 'pending', page: 1 },
+  });
+}
+```
+
+对于 `?status=paid`，`query.page` 是 schema 转换后的数字 `1`。如果没有 `exposeQuery`，或 schema 没有返回普通对象，页面看到的是原始 URL 值。
+
+在预渲染页面上，`usePageQuery()` 反映的是构建时的结果：空 query 或 expose schema 的默认值。如果需要访客当前的 URL，请读取 `useRouter().query`。
+
+没有 query schema 的页面接受任意 `RouteQuery`。HTTP 处理器不参与页面 query 的类型检查。对于 `.dev` 与 `.prod` 页面变体，`void prepare` 会同时按照两种 schema 检查链接；开发服务器或生产构建则按各自变体检查。
+
 ### 预渲染路径
 
 给 `getPrerenderPaths()` 标注 `PageParams`，可以检查每个路径都带上页面必需的参数：
@@ -216,7 +270,16 @@ import { routeUrl } from 'void/routes';
 <Link href="/abuot">关于</Link> // ✗ 没有匹配的路由
 ```
 
-链接同时接受同页的 query 与 hash（`?page=2`、`#comments`），以及 `http://`、`https://`、`mailto:`、`tel:` URL。`routeUrl()` 的结果同样可以带上 query 或 hash 后缀，因此 `` `${routeUrl('/users/[id]', { params: { id } })}?tab=activity` `` 也会被检查。站内路径要写绝对路径，`../settings` 这类相对路径会被拒绝；静态段可以用原文（`/café menu`）或大写百分号编码（`/caf%C3%A9%20menu`）。
+链接可以带上 query 或片段，即使路径是由 `routeUrl()` 生成的。例如，你可以构建一个带类型的链接，指向用户个人资料的活动标签页。
+
+```ts
+import { routeUrl, type RouteUrl } from 'void/routes';
+
+const userId = 42;
+const activityUrl: RouteUrl = `${routeUrl('/users/[id]', { params: { id: userId } })}?tab=activity`;
+```
+
+站内请使用绝对路径，例如 `/settings`。在当前页面上，`?page=2` 与 `#comments` 也可以使用。对于 `/café menu` 这样的静态路径，可以使用原文本或它的大写百分号编码（`/caf%C3%A9%20menu`）。外部链接接受 `http://`、`https://`、`mailto:` 与 `tel:`。
 
 只能由根级动态路由（`/[slug]`、`/[...slug]`、`/[...]`）处理的 URL 必须改用 `routeUrl()`，例如 `routeUrl('/[...slug]', { params: { slug: 'dashboard' } })`；其他已声明路由仍然接受被检查的字符串。自定义 404 页面请使用 `_not-found`。
 

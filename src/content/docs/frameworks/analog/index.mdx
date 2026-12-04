@@ -3,7 +3,7 @@ title: Analog
 description: 在 Analog 应用里接入 Void，获得资源探测、带类型的数据库查询、迁移与部署能力。
 ---
 
-把 Void 用在 [Analog](https://analogjs.org/) 应用里，可以获得资源探测、带类型的数据库查询以及迁移能力。Analog 保留自己的构建流程和 Cloudflare 集成，Void 则接入它的 Vite 配置。
+把 Void 用在 [Analog](https://analogjs.org/) 应用里，可以获得资源探测、带类型的数据库查询以及迁移能力。
 
 ## 接入步骤
 
@@ -20,7 +20,7 @@ cd my-app
 npm install -D void nitro-cloudflare-dev
 ```
 
-Void 提供本地 Cloudflare 绑定运行时。`nitro-cloudflare-dev` 在开发期间创建 platform 代理，让 `void/db`、`void/kv` 等运行时辅助函数能访问绑定。
+本地 Cloudflare 绑定请使用 `nitro-cloudflare-dev`。
 
 ### 3. 配置 `vite.config.ts`
 
@@ -51,8 +51,6 @@ export default defineConfig({
 
 ### 4. 创建 `void.config.ts`
 
-Void 会生成 Analog 开发运行时所使用的 Cloudflare 配置：
-
 ```ts
 import { defineConfig } from 'void/config';
 
@@ -70,17 +68,19 @@ Nitro 的 Cloudflare 运行时必须有 `nodejs_compat`；`void/*` 运行时辅�
 ### 5. 部署
 
 ```bash
-void auth login
+void connect --platform cloudflare
 void deploy
 ```
 
+`void connect` 会让你登录 Cloudflare、询问使用哪个账户，并把它保存为部署目标。要改为部署到你们团队运行的 Void 平台，参见[部署](/docs/deployment)。
+
 ## 使用 Void 能力
 
-多数 [Void 平台能力](/docs/app-types)都可以在 Analog 中使用。把它们用在页面的 server loader、action 与 API 路由里。
-
-Void 托管的认证暂不支持框架模式，目前请直接使用 Better Auth 的官方集成。
+在页面的 server loader、action 与 API 路由里使用 Void 资源。认证请使用你框架的 Better Auth 集成。
 
 ### 数据库
+
+要在 Analog 页面上显示数据库里的用户，请在该页面的 server loader 中查询 `users` 表。
 
 ```ts
 // src/app/pages/users.server.ts
@@ -95,13 +95,11 @@ export const load = async ({ event }: PageServerLoad) => {
 
 ### 其他资源
 
-在服务端代码中使用 [KV](/docs/kv)、[对象存储](/docs/storage) 与 [AI](/docs/ai)，导入方式和 Void 应用完全相同。在 `crons/` 中添加 [cron 任务](/docs/jobs)，在 `queues/` 中添加[队列消费者](/docs/queues)。
+KV、存储、AI、cron 任务与队列等能力参见[支持的资源与后台任务](/docs/frameworks#能力与限制)。
 
 ### 环境变量
 
 在 `env.ts` 中声明变量，用 `import { env } from "void/env"` 读取。本地取值、生产密钥以及公开的 `VITE_*` 值参见[环境变量](/docs/env-vars)。
-
-访问环境变量时，`void/env` 取代 H3 的 event context 和 `import { env } from "cloudflare:workers"`。需要直接访问原始绑定（D1、KV、R2 等）时，仍保留那些写法。
 
 ## 直接访问绑定
 

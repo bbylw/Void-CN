@@ -1,0 +1,46 @@
+---
+title: Workflows
+description: 用 void/workflows 定义 Cloudflare Workflow、启动实例并检查状态。
+---
+
+在服务端代码中从 `void/workflows` 导入 Workflow 辅助函数。[Workflows 指南](/docs/workflows)演示了如何安排文章发布，并从路由启动实例。
+
+## `defineWorkflow(definition)`
+
+在 `workflows/` 中的文件里默认导出定义。只有 `run` 是必需的：
+
+- **`run(event, step, { env, ctx })`** 接收实例事件、Cloudflare 的 `WorkflowStep`、应用经过类型化的 Worker 绑定及其执行上下文。返回值会作为已完成实例状态中的 `output`。
+- **`params`** 接受一个 Standard Schema。调用方传入其输入类型。Void 在实例启动时校验 payload，并把 schema 的输出作为 `event.payload` 传给 `run`。通过 Cloudflare 启动的实例同样会经过校验。
+- **`name`** 在重命名或移动文件时固定资源标识。运行 `void info` 可以查看应使用的名称。
+
+没有 schema 时，请把事件标注为 `WorkflowEvent<MyParams>`，或用 `defineWorkflow<MyParams>()` 提供类型。默认环境类型是 `CloudBindings`，与路由中的 `c.env` 相同。你可以用 `defineWorkflow<MyParams, MyEnv>()` 提供自己的环境类型。
+
+当调用方省略 params 时，Cloudflare 会传递一个空对象。如果 schema 需要在这种情况下提供默认值，请让它接受 `{}`。处理器收到的正是 schema 返回的内容，包括 `undefined`。
+
+## `defineWorkflowEntrypoint(definition)`
+
+使用 `defineWorkflowEntrypoint({ class: MyWorkflow })` 注册原生 Cloudflare `WorkflowEntrypoint` 类。也可以传入 `name` 来固定其标识。Void 会从该类的 `run(event, step)` 方法推断 payload 类型。当该类型接受空对象时，调用方可以省略 params。
+
+## `WorkflowApi`
+
+使用默认导出来启动实例或获取已有实例：
+
+| 成员                             | 可以做什么                                                                                     |
+| -------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `create(options?)`               | 启动一个实例。定义需要输入时传入 `params`。可以用 `id` 指定实例 ID。                           |
+| `createBatch({ instances })`     | 用各自的 ID 与选项启动最多 100 个实例。每个条目接受与 `create()` 相同的选项。                  |
+| `createBatch({ count, params })` | 用生成的 ID 和共享选项启动 1–100 个实例。也可以传入 `retention` 和 `locationHint`。             |
+| `get(id)`                        | 获取实例，以读取状态、向它发送事件、暂停、恢复、重启或终止它。                                 |
+| `class`                          | 访问已注册的入口点类。                                                                         |
+
+两种批量形式都返回 `{ created, errors }`。请检查 `errors` 中无法启动的条目，每个都包含 `index`、`id`、`code` 和 `message`。对已创建的实例使用 `status()` 可以检查其运行结果。参见 [Cloudflare 批量 API](https://developers.cloudflare.com/workflows/build/workers-api/#createbatch)。
+
+可以把显式绑定作为 `create()`、`createBatch()` 或 `get()` 的第一个参数。运行 `void prepare` 后，TypeScript 会根据 Workflow 的输入类型检查 `PublishPost.create(c.env.WORKFLOW_PUBLISH_POST, { params })` 这类调用。
+
+## `WorkflowParamsError`
+
+当 schema 拒绝传入的 payload 时，Void 会在入口点抛出 `WorkflowParamsError`。它的 `issues` 数组为每个问题包含一条消息和可选的字段路径。实例会在 `run` 回调执行前失败。用 `await instance.status()` 检查失败原因。
+
+## 类型
+
+`WorkflowEvent`、`WorkflowStep`、`WorkflowContext`、`WorkflowCreateOptions`、`WorkflowBatchOptions`、`WorkflowApi` 和 `WorkflowRun` 都可以从 `void/workflows` 获取。

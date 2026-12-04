@@ -86,7 +86,9 @@ void platform install --workers-dev --plan
 | [PlanetScale Postgres](https://planetscale.com/docs/postgres/connecting) | 选择 **Postgres**，不要选 Vitess/MySQL。打开 **Connect**，创建 role 凭据，并使用 `5432` 端口上的直连主库，而不是 `6432` 上的 PgBouncer。 |
 | [Neon](https://neon.com/docs/get-started-with-neon/connect-neon)         | 打开 **Connect**，选择数据库与 owner 角色，并关闭 **connection pooling**。                                                               |
 
-在为数据库选型时，要把共享这台服务器的每个平台安装与每个应用的连接池都算进去。安装、修复与升级会把 Void 创建的 Hyperdrive 的 [origin connection limit](https://developers.cloudflare.com/hyperdrive/configuration/tune-connection-pool/) 调低到比服务器可接受的连接数（`max_connections` 减去保留槽位）少五个，为迁移与管理留出余量。如果其他安装或应用也共享这台服务器，或者你使用的是自行管理的 Hyperdrive，请自行调整每个 Hyperdrive 的上限以匹配服务器容量，并把提供方保留连接与临时突发算进去。自行管理的 Hyperdrive 剩余可用连接少于五个时，Void 会发出警告。
+请为迁移与管理至少留出五个 PostgreSQL 连接。当 Void 创建 Hyperdrive，或在 repair、upgrade 期间管理它时，它会把 [origin connection limit](https://developers.cloudflare.com/hyperdrive/configuration/tune-connection-pool/) 调低，以便在扣除 PostgreSQL 的保留槽位之后仍至少留出五个空闲连接。
+
+如果多个应用或平台安装共享这台服务器，请为它们所有的连接池以及临时突发预留容量，并自行调整它们的 Hyperdrive 上限。对于自行管理的 Hyperdrive，如果剩余可用连接少于五个，Void 会发出警告。
 
 一旦安装占用了这个数据库，后续的 resume 与维护命令都要继续使用同一个数据库。如果安装因为无法使用该数据库而停止（例如数据库非空），在恢复之前把 `VOID_PLATFORM_DATABASE_URL` 指向另一个数据库的 URL。卸载永远不会删除外部的 PostgreSQL。
 

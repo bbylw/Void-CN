@@ -3,20 +3,18 @@ title: 边缘预渲染
 description: 在部署时预渲染页面，让第一位访客拿到的就是缓存好的 HTML。
 ---
 
-在部署时预渲染页面，让第一位访客拿到的就是缓存好的 HTML。
+在部署期间渲染页面，第一位访客就能立即读到缓存好的 HTML。Void 已经对两类页面这样做了：
 
 - [Markdown 页面](/docs/pages-routing/markdown)会自动预渲染。
 - 没有配套 loader、也没有动态参数的[岛屿页面](/docs/pages-routing/islands)同样会自动预渲染。
 
 ## 静态页面（无参数）
 
-在配套的 `.server.ts` 文件中导出 `prerender = true`：
+要预渲染 About 页面，在它的配套 `.server.ts` 文件中导出 `prerender`：
 
 ```ts title="pages/about.server.ts"
 export const prerender = true;
 ```
-
-没有动态参数的页面不需要 `getPrerenderPaths()`。
 
 ## 动态页面（带参数）
 
@@ -34,11 +32,9 @@ export async function getPrerenderPaths(): Promise<PageParams<'/blog/[slug]'>[]>
 
 每个路径返回一个对象，包含所有必填参数。取值可以是字符串或数字，Void 会对它们做 URL 编码。如果值里含有 `/`，请使用 `pages/docs/[...slug]` 这样的 catch-all 页面，例如 `{ slug: 'guides/intro' }`。
 
-只有写上类型标注，TypeScript 才会检查键名。部署时，Void 会带上服务端文件名和下标报告非法条目。
-
 ## 自定义 SSR
 
-在自定义 SSR 模式（`src/main.ssr.ts`）下，在顶层导出 `getPrerenderPaths()`。由于没有文件路由，返回的是完整路径字符串：
+在自定义 SSR 中，从 `src/main.ssr.ts` 导出 `getPrerenderPaths()` 并返回完整路径：
 
 ```ts title="src/main.ssr.ts"
 export const prerender = true;

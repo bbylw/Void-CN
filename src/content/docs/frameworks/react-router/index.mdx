@@ -3,7 +3,7 @@ title: React Router v7
 description: 在 React Router 的 Vite 插件旁边加上 voidPlugin()，即可获得数据库、存储与部署能力，无需额外的 Cloudflare 适配器。
 ---
 
-在 [React Router v7](https://reactrouter.com/) 的 Vite 插件旁边加上 `voidPlugin()`，就能使用 Void 的数据库、存储与部署能力，不需要再配置单独的 Cloudflare 适配器。
+在 [React Router v7](https://reactrouter.com/) 的 Vite 插件旁边加上 `voidPlugin()`，就能使用 Void 的数据库、存储与部署能力。Void 已内置 Cloudflare 适配器。
 
 ## 接入步骤
 
@@ -35,20 +35,37 @@ export default defineConfig({
 });
 ```
 
+在 React Router v7 中，请在 `react-router.config.ts` 里把 `future.v8_viteEnvironmentApi` 设为 `true`，以启用 Vite Environment API。
+
+如果你在使用 React Router 8，并在 `react-router.config.ts` 中用了 `prerender`，请在首次部署前设置构建命令：
+
+```ts
+// void.config.ts
+import { defineConfig } from 'void/config';
+
+export default defineConfig({
+  inference: { build: 'react-router build' },
+});
+```
+
+这样构建能在预渲染之后正常结束，Void 才会上传应用；默认的 Vite 构建在那时可能会一直挂起。[React Router issue](https://github.com/remix-run/react-router/issues/15427)
+
 ### 4. 部署
 
 ```bash
-void auth login
+void connect --platform cloudflare
 void deploy
 ```
 
+第一条命令会让你登录并选择 Cloudflare 账户；`void deploy` 会构建应用并发布到该账户。要部署到你们团队的 Void 平台，参见[部署](/docs/deployment)。
+
 ## 使用 Void 能力
 
-多数 [Void 平台能力](/docs/app-types)都可以在 React Router 中使用。把它们用在 loader 与 action 里。
-
-Void 托管的认证暂不支持框架模式，目前请直接使用 Better Auth 官方的 React Router 集成。
+在 loader 与 action 里使用 Void 资源。认证请使用你框架的 Better Auth 集成。
 
 ### 数据库
+
+要显示数据库里的用户，请在路由的 `loader` 中查询 `users` 表。React Router 会把结果传给路由组件。
 
 ```tsx
 import { users } from '@schema';
@@ -62,13 +79,45 @@ export async function loader({}: Route.LoaderArgs) {
 
 ### 其他资源
 
-在服务端代码中使用 [KV](/docs/kv)、[对象存储](/docs/storage) 与 [AI](/docs/ai)，导入方式和 Void 应用完全相同。在 `crons/` 中添加 [cron 任务](/docs/jobs)，在 `queues/` 中添加[队列消费者](/docs/queues)。
+KV、存储、AI、cron 任务与队列等能力参见[支持的资源与后台任务](/docs/frameworks#能力与限制)。
+
+要在本地运行队列消费者，请启动开发服务器并使用[手动队列触发](/docs/queues#本地开发)，传入开发服务器的端口与 `.void/dev-trigger-token` 中的令牌。在开发或预览环境中调用 `send()` 会接受消息，但不会运行消费者。预览会从你的项目中读取 `queues/` 与 `env.ts`，所以请让两者保持构建应用时的状态。
 
 ### 环境变量
 
 在 `env.ts` 中声明变量，用 `import { env } from "void/env"` 读取。本地取值、生产密钥以及公开的 `VITE_*` 值参见[环境变量](/docs/env-vars)。
 
 服务端密钥要读自 `.server.ts` 伴生模块，再在 loader 或 action 中导入它。如果某个路由文件里同时含有浏览器组件，Void 会拒绝其中的服务端密钥读取。
+
+## 自定义 Worker 入口
+
+要自定义 Cloudflare Worker 处理请求的方式，或添加 `WorkerEntrypoint` 这样的具名导出，请在 `void.config.ts` 中把 `cloudflare.main` 设为一个相对于应用根目录的路径。
+
+```ts
+import { defineConfig } from 'void/config';
+
+export default defineConfig({
+  cloudflare: { main: './worker.ts' },
+});
+```
+
+在 `worker.ts` 中默认导出 Worker 处理器，并把页面请求交给 React Router。
+
+```ts
+import { createRequestHandler } from 'react-router';
+
+const handleRequest = createRequestHandler(
+  // @ts-expect-error React Router 的 Vite 插件会提供这个模块。
+  () => import('virtual:react-router/server-build'),
+  import.meta.env.MODE,
+);
+
+export default {
+  fetch(request: Request) {
+    return handleRequest(request);
+  },
+};
+```
 
 ## 直接访问绑定
 

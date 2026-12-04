@@ -41,24 +41,7 @@ await db.batch([
 
 ## 读副本
 
-<Callout type="warn" title="已部署过的数据库可能已经开启副本">
-  Void **0.21.3** 曾自动开启 D1 读副本。如果你用该版本或之后的版本、在副本改为显式开启之前部署过，你的数据库可能已经启用了副本，而副本会在请求之间提供陈旧数据。
-
-除非你的应用确实要用副本并按下文处理一致性，否则我们建议：升级到支持 `database.readReplication` 的 Void 版本，在 `void.config.ts` 中把它设为 `false`，然后运行 `void deploy`。
-
-```ts title="void.config.ts"
-import { defineConfig } from 'void/config';
-
-export default defineConfig({
-  database: { readReplication: false },
-});
-```
-
-如果你自托管 Void 平台，部署前也要一并升级它。平台无法应用 `database.readReplication` 时，`void deploy` 会在上传任何东西之前报错停下。只升级版本、或者删掉这个选项，都**不会**关闭已经开启的副本。
-
-</Callout>
-
-[D1 读副本](https://developers.cloudflare.com/d1/best-practices/read-replication/)需要显式开启。在 `void.config.ts` 里设置后运行 `void deploy`：
+如果你的用户在东京打开一份存储在欧洲 D1 数据库中的个人资料，[读副本](https://developers.cloudflare.com/d1/best-practices/read-replication/)可以让 D1 从附近的副本读取。要开启它，请在 `void.config.ts` 中设置 `readReplication` 并运行 `void deploy`：
 
 ```ts title="void.config.ts"
 import { defineConfig } from 'void/config';
@@ -68,19 +51,15 @@ export default defineConfig({
 });
 ```
 
-这会对直连 Cloudflare 部署和 Void 平台部署中新建与已有的应用 D1 数据库开启副本。想关闭副本，把 `readReplication: false` 写进配置再部署一次。
+新数据库的副本默认关闭。在 Cloudflare 与 Void 平台上，用 `true` 部署也会为已有数据库开启副本。把它设为 `false` 再部署即可关闭。省略该选项则保持当前设置。
 
-省略 `readReplication` 时，部署不会改动数据库已有的副本设置。新建数据库默认不带副本；对已经开启副本的数据库删掉这个选项，副本会继续保持开启。
-
-通过 `void/db` 的 `db` 发起的查询，会为每个 Void 请求使用一个 D1 session。开启副本后，读取可以在靠近请求的位置执行，且同一请求中后续的查询能看到至少相同的数据。没有 Void 请求作用域的框架处理器会让每个数据库操作从主库开始；`createDb` 则为你传入的绑定开启一个可用副本的 session。
-
-<Callout type="warn">
-  副本在请求之间可能滞后。请[携带
-  bookmark](#在后续请求里看到自己的写入)来保留先前观察到的数据库状态，或者在需要最新主库数据时使用[primary-first
-  session](#用-primary-first-session-避开陈旧读)。
+<Callout type="warn" title="已部署过的数据库">
+  Void 0.21.3 开始会自动开启副本。如果你在那段默认开启期间部署过，你的数据库可能已经带有副本。要关闭它们，请升级 Void，设置 `database: { readReplication: false }`，然后部署。对于自托管平台，请先升级平台。如果平台无法应用该设置，CLI 会在上传应用之前停下。
 </Callout>
 
-原始 D1 调用或其他查询库要用 `withSession()` 才能读到副本。裸的 D1 绑定始终从主库读取。
+在 Void 请求内，通过 `db` 发起的查询会共享一个 session。同一 session 中后续的读取至少能看到第一个查询看到的数据。新请求可能命中尚未追平的副本。需要最新数据时，可以[从主库读取](#用-primary-first-session-避开陈旧读)；想看到自己刚保存的改动，可以[携带 bookmark](#在后续请求里看到自己的写入)。
+
+在没有 Void 请求作用域的框架处理器中，对 `db` 的每个操作都从主库开始。用 `createDb(binding)` 可以开启一个能读副本的 session。原始 D1 查询或其他查询库请调用 `binding.withSession()`。直接对裸绑定发起的查询会从主库读取。
 
 ### 用 primary-first session 避开陈旧读
 
@@ -102,34 +81,9 @@ export const GET = defineHandler(async () => {
 
 ### 在后续请求里看到自己的写入
 
-要在保存之后的下一个请求读到那次保存，就在请求之间携带 [D1 bookmark](https://developers.cloudflare.com/d1/best-practices/read-replication/#start-a-session-from-previous-context-bookmark)。bookmark 会让 D1 只能使用至少已追平你先前观察到的数据库状态的副本。
+假设你在 `/profile` 上改了名字。当表单重定向回你的个人资料时，你希望看到刚保存的名字。保存时得到的 [D1 bookmark](https://developers.cloudflare.com/d1/best-practices/read-replication/#start-a-session-from-previous-context-bookmark) 会告诉 D1：在服务下一次读取之前，副本至少要追平到哪里。
 
-已保存的 bookmark 只适用于签发它的那个数据库。不同数据库与环境要用不同的 cookie 名或浏览器存储 key，切换到别的数据库时请清掉已存的 bookmark。清除 bookmark 即开启一条新的一致性链，后续请求不再带有先前 bookmark 的保证。请把它当作不透明字符串，不要解析或自行构造。
-
-<Callout type="warn">
-  bookmark
-  约束的是数据库查询，不是缓存的响应。缓存的响应可以早于你的写入而完全不执行查询。参与的页面要关闭
-  ISR（在页面的 `.server.ts` 文件里 `export const revalidate =
-  0`），并绕过这些路由上已有的响应缓存。只设置响应头不足以绕过 ISR 命中。
-</Callout>
-
-用中间件在处理器或 Pages loader 运行之前设定默认 `db` 的 session，并在它们的查询结束后返回对应的 bookmark。对于浏览器应用，用一个 cookie 在重定向与页面跳转之间携带它。
-
-下面的例子把 `/profile` 及其子路径纳入 bookmark 处理，并返回 `Cache-Control: private, no-store`，阻止浏览器与共享响应缓存存储这些结果。请修改路径，覆盖你真正需要参与一致性处理的读取、写入与重定向目标。范围之外的路由保持原有缓存策略。
-
-本地通过 `void/client` 发起的 server-side 请求共享同一个 session：如果中间件重跑，重复一个已满足的 session 要求会保留该 session 及其数据库进度。要做独立的主库优先读取，或在使用 `db` 之后取到更新的 bookmark，请改用 `createDb`。
-
-一致性关键的数据库操作要在处理器或 loader 返回之前 await。中间件取回响应 bookmark 之后才结束的延后或后台查询，不保证被反映进去。
-
-<Callout type="warn">
-  并发的响应可能用较旧的 bookmark 覆盖这个
-  cookie。[基于请求头的配方](#并发客户端的-api-请求)能在并发的 API 响应之间保留最新的 bookmark。清除
-  bookmark 存储或让它过期，会开启一条新的 bookmark 链。
-</Callout>
-
-<Callout type="info">
-  要把 cookie 与 API 请求头一起使用，见[同时支持两种传输方式](#同时支持两种传输方式)。
-</Callout>
+对于浏览器表单，可以用一个 cookie 在重定向之间携带 bookmark。下面这个中间件在处理器运行前读取 cookie，并在查询结束后再次写入它。
 
 ```ts title="middleware/01.database.ts"
 import { getCookie, setCookie } from 'hono/cookie';
@@ -160,20 +114,17 @@ export default defineMiddleware(async (c, next) => {
 });
 ```
 
+该中间件覆盖 `/profile` 及其子路径。请把所有保存或展示个人资料的路由都纳入，包括重定向目标。在处理器或 loader 中 await 数据库操作，让 bookmark 包含它。用 `void/client` 发起的本地请求会共享该 session。如果你需要更新的 bookmark，或在使用 `db` 之后想独立地做一次主库优先读取，请用 `createDb` 单独创建一个客户端。
+
+下一次请求需要到达 D1 才能看到新名字。用 `export const revalidate = 0` 在这些页面上关闭 ISR，并绕过已有的响应缓存。`private, no-store` 头部会阻止浏览器与共享缓存存储新的响应。
+
+不同数据库与环境请使用不同的 cookie 名。把 bookmark 按 D1 给出的原样传回。清除或让 cookie 过期，会在没有先前 bookmark 的情况下开启一个新的 session。
+
 #### 并发客户端的 API 请求
 
-对于浏览器发起的 API 请求，可以交换 `X-DB-Bookmark` 请求头并保留最新的那个 bookmark。[D1 bookmark 可按字典序排序](https://developers.cloudflare.com/d1/reference/time-travel/#bookmarks)，因此来自同一数据库的较旧响应不能覆盖较新的 bookmark。
+如果两个请求同时保存改动，它们的响应可能以相反顺序到达。用 cookie 时，后到的响应可能覆盖更新的 bookmark。对于浏览器 API 客户端，请用 `X-DB-Bookmark` 请求头发送 bookmark，并保留最新的那个。[来自同一数据库的 bookmark 会按顺序排序。](https://developers.cloudflare.com/d1/reference/time-travel/#bookmarks)
 
-对于下面这个浏览器 fetch 包装器发出的请求，用这个中间件交换 bookmark。它只把 `/api/profile` 及其子路径纳入 bookmark 处理并返回不缓存的响应，请按你参与一致性处理的路由调整路径。
-
-<Callout type="warn">
-  这个配方只通过下面的 fetch 包装器携带 bookmark，不覆盖普通的页面跳转、表单提交或 Pages
-  请求，也不与基于 cookie 的配方共享 bookmark。
-</Callout>
-
-<Callout type="info">
-  要把 cookie 与 API 请求头一起使用，见[同时支持两种传输方式](#同时支持两种传输方式)。
-</Callout>
+下面是针对 `/api/profile` 及其子路径的同一个个人资料示例。如果你的应用还需要在普通导航与表单提交上使用 bookmark，请改用[组合中间件](#同时支持两种传输方式)。
 
 ```ts title="middleware/01.database.ts"
 import { defineMiddleware } from 'void';
@@ -197,7 +148,7 @@ export default defineMiddleware(async (c, next) => {
 });
 ```
 
-在浏览器端，发送已保存的 bookmark，并用 [Web Locks](https://developer.mozilla.org/en-US/docs/Web/API/Web_Locks_API) 原子地保留返回的最新值。这需要 HTTPS（或 localhost）、浏览器存储以及对 Web Locks 的支持。请为具体的数据库与登录账号使用唯一的 scope；同源、同 scope 的多个标签页会共享进度。
+在浏览器中，把 bookmark 存到 `localStorage`，让各个标签页可以共享。请使用对数据库和登录账号都唯一的 key。[Web Lock](https://developer.mozilla.org/en-US/docs/Web/API/Web_Locks_API) 能让同一时刻只有一个标签页把响应与已存的 bookmark 做比较。这个示例需要 HTTPS 或 localhost，以及支持 Web Locks 与本地存储的浏览器。
 
 ```ts title="src/bookmark-fetch.ts"
 export function createBookmarkFetch(scope: string) {
@@ -237,7 +188,7 @@ export function createBookmarkFetch(scope: string) {
 }
 ```
 
-每个参与一致性处理的 API 请求都要用这个包装器。例如已有 profile API：
+现在通过同一个客户端保存新名字，再把个人资料读回来：
 
 ```ts
 import { createBookmarkFetch } from './bookmark-fetch';
@@ -258,20 +209,13 @@ export async function saveAndReadProfile(accountId: string, name: string) {
 }
 ```
 
-这个包装器会在 Promise resolve 之前保存最新的 bookmark，因此即使并发响应乱序到达，后续请求也能继承它的进度。
-
-请使用返回数据的 API 端点，不要用重定向。
+第一个 `await` 会在第二个请求开始之前保存 bookmark。请把包装器用于直接返回数据的端点。浏览器重定向与表单提交则使用上一个示例里的 cookie。
 
 #### 同时支持两种传输方式
 
-把上面的 fetch 包装器与下面这个单独的中间件一起用，就能在 API 请求之外同时支持浏览器页面跳转与表单。它会为同一个数据库挑选最新的入站 bookmark，并通过两种传输方式把它返回。
+如果你的个人资料既有表单又有 API，请同时读取 cookie 与请求头，并把较新的 bookmark 传给 D1。然后在两处都返回得到的 bookmark。这个示例覆盖 `/profile` 与 `/api/profile`，包括它们的子路径。请在参与的页面上关闭 ISR。
 
-只有 `/profile`、`/api/profile` 及其子路径参与处理，并返回 `Cache-Control: private, no-store`。请按你的应用调整这份列表，在参与的页面上关闭 ISR，并保持无关路由的缓存策略不变。
-
-<Callout type="warn">
-  fetch 包装器能在并发响应之间保留最新的 bookmark，但 cookie
-  仍可能被乱序覆盖。如果重定向的目标页必须读到最新数据，请使用 primary-first session。
-</Callout>
+fetch 包装器即使在响应乱序到达时也会保留最新的 bookmark。cookie 仍可能乱序到达。如果重定向必须显示最新值，请使用 primary-first session。
 
 ```ts title="middleware/01.database.ts"
 import { getCookie, setCookie } from 'hono/cookie';
