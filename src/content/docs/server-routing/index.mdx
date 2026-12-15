@@ -47,7 +47,7 @@ import Callout from '@/components/docs/Callout.astro';
 │   └── report.prod.jsx → 仅生产环境，使用 JSX
 ```
 
-`.dev` 路由只在开发时运行；`.prod` 路由会在构建、部署与生产预览中运行。只被 `.dev` 路由使用的资源不会在生产环境中开通。
+`.dev` 路由只在开发时运行；`.prod` 路由会在构建、部署与生产预览中运行。只在 `.dev` 路由文件中导入的资源不会在生产环境中开通；在目录中间件与其他辅助文件中导入的资源对两个环境都生效。
 
 <Callout type="info" title="后缀的作用域">
   这些后缀作用于 `routes/`，以及[页面模式](/docs/pages-routing)中 `pages/` 下的页面与配套的
@@ -216,7 +216,7 @@ import { cors } from 'hono/cors';
 const allowDashboard = cors({ origin: 'https://app.example.com' });
 ```
 
-中间件可以全局应用，也可以按路由应用。
+中间件可以全局应用，也可以应用到某个路由目录或单个处理器。
 
 ### 全局中间件
 
@@ -263,6 +263,56 @@ export default basicAuth({
 对于健康检查或公开 webhook 这类需要绕过的场景，请在自己的中间件中组合好这段逻辑，再调用 `basicAuth()`。
 
 用 `c.set()` 与下游处理器共享数据。为 `c.get()` 补充类型的方式参见[上下文变量](/docs/type-safety#上下文变量)。
+
+### 保护 Pages 的一个区域
+
+假设 `/account` 下的页面都要求登录。把检查放在全局中间件里，这样访客跟随链接或提交页面 action 时它也会运行。
+
+```ts title="middleware/02.account.ts"
+import { defineMiddleware } from 'void';
+import { requireAuth } from 'void/auth';
+
+export default defineMiddleware(async (c, next) => {
+  if (c.req.path === '/account' || c.req.path.startsWith('/account/')) {
+    requireAuth(c);
+  }
+  await next();
+});
+```
+
+未登录的访客会得到 `401`。如果页面还需要特定权限，请在继续之前检查，并在已登录用户缺少权限时返回 `403`。
+
+配置好的 rewrite 在应用中间件之前运行。如果多个 URL 都指向一个受保护的页面，请在该页面的 loader 与每个 action（包括具名 action）中检查访问权限。`pages/` 下的 `_middleware` 文件不会保护任何页面，Void 会在开发与构建时给出警告。
+
+不要把私密内容放进公开资源或[预渲染产物](/docs/edge/prerendering)。对受保护的 URL 以及为它们服务的 rewrite 来源，请关闭[共享 ISR](/docs/edge/revalidation)。
+
+### 目录中间件
+
+对于 HTTP 路由，可以把同样的登录检查放在处理器旁边。如果你的账户端点位于 `routes/api/account/` 下，就在那里添加一个文件。
+
+```ts title="routes/api/account/_middleware.ts"
+import { defineMiddleware } from 'void';
+import { requireAuth } from 'void/auth';
+
+export default defineMiddleware(async (c, next) => {
+  requireAuth(c);
+  await next();
+});
+```
+
+现在 `routes/api/account/index.ts` 与 `routes/api/account/settings.ts` 都要求登录。`routes/api/account.ts` 这类同级文件不在该目录内，即使它在同一个 URL 上处理另一个方法。
+
+全局中间件最先运行。随后 Void 从 `routes/` 开始，在到达被选中的文件之前依次调用每一层目录的中间件。每个中间件都能读取路由参数。`await next()` 之后的代码在返回途中运行，从最内层目录开始。返回一个响应或设置 `c.res` 可以提前结束。
+
+每个包含路由的目录使用一个 `_middleware` 文件。Void 识别的扩展名与路由文件相同（`.ts`、`.tsx`、`.js`、`.jsx`、`.mts`、`.mjs`）。已有的普通辅助文件如果用了这个文件名，请改名。
+
+由被选中的处理器决定运行哪些中间件。`HEAD` 请求使用 `GET` 处理器。`OPTIONS` 请求需要有匹配的 `OPTIONS` 或全方法处理器。没有匹配的路径会跳过目录中间件。rewrite 会运行目标路径的中间件，并可能两次经过共同的上级目录。要返回自己的 404 内容，请直接返回该响应；想用应用的未找到响应，请调用 `c.notFound()`。
+
+在 Cloudflare 上，守卫也会在 WebSocket 升级之前运行，或在由 WebSocket 文件处理的普通请求之前运行。rewrite 到达该文件时，守卫在目标路径上运行。开发时请直接使用升级 URL，因为在开发环境中被 rewrite 的升级请求可能返回 500。Durable Object 钩子与直接调用 `getRoom()` 不经过路由中间件。
+
+当 Void 处理某个路由时，目录中间件会运行，包括主机先剥掉挂载前缀的情况。更早被回答的请求会跳过它。例如 Vite 可以回答 CORS 预检，Node 生产与预览环境会直接提供 `/assets/*` 下的 `GET` 与 `HEAD` 请求。由服务商提供的文件与保留端点也有各自的处理器。
+
+不要把私密内容放进公开文件或[预渲染产物](/docs/edge/prerendering)。对受保护的 URL 以及为它们服务的 rewrite 来源，请设置 `routing.isr: false` 或使用实际生效的零 ISR TTL。[ISR](/docs/edge/revalidation) 也会作用于符合条件的 HTTP 路由，并可能在中间件运行之前就给出响应。
 
 ### 按路由的中间件
 

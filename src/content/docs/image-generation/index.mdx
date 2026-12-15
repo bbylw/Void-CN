@@ -85,17 +85,35 @@ export function renderBadge(label: string) {
 
 共享选项类型可以从 `void/image` 导入 `RenderImageOptions` 或 `ImageResponseOptions`。
 
-| 选项                              | 行为                                                                     |
-| --------------------------------- | ------------------------------------------------------------------------ |
-| `width`、`height`                 | 必需的图片尺寸（像素），使用正整数。                                     |
-| `font`、`fonts`                   | 选择字体族或兜底字体栈，并提供自定义字体。参见[字体](#fonts)。           |
-| `lang`                            | 设置文档语言，例如 `'ja'`。                                              |
-| `debug`                           | 设为 `true` 时为每个元素描边。                                           |
-| `status`、`statusText`、`headers` | `ImageResponse` 的 HTTP 选项。内容类型默认为 `image/png`。               |
+| 选项                              | 行为                                                                                              |
+| --------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `width`、`height`                 | 必需的布局尺寸（CSS 像素），使用正整数。                                                          |
+| `scale`                           | 可选的像素密度倍数（默认 `1`）。放大 PNG 的实际像素而不改变布局；小数结果四舍五入到整数像素。    |
+| `font`、`fonts`                   | 选择字体族或兜底字体栈，并提供自定义字体。参见[字体](#fonts)。                                    |
+| `lang`                            | 设置文档语言，例如 `'ja'`。                                                                       |
+| `debug`                           | 设为 `true` 时为每个元素描边。                                                                    |
+| `status`、`statusText`、`headers` | `ImageResponse` 的 HTTP 选项。内容类型默认为 `image/png`。                                        |
+
+### 高密度图片
+
+让[徽章](#用法)在高密度屏幕上更清晰。保持它的 CSS 尺寸不变，在 `ImageResponse` 的选项里加上 `scale: 2`。
+
+```diff
+-    { width: 320, height: 64 },
+++    { width: 320, height: 64, scale: 2 },
+```
+
+现在 PNG 是 640 × 128 像素。请按 320 × 64 显示它，多出的像素会让文字更锐利。
+
+```html
+<img src="/badge.png?label=Preview" alt="Preview" width="320" height="64" />
+```
+
+倍数越高，PNG 越大、浏览器耗时越多，所以高密度屏幕通常 `2` 就够了。
 
 ### CSS 与图片
 
-使用内联 CSS 或 `<style>` 块。浏览器不会执行 JavaScript。图片请使用公开的 HTTPS URL 或 data URL。如果请求提供了图片 URL，请确认它指向你信任的来源。
+使用内联 CSS 或 `<style>` 块。浏览器不会执行 JavaScript。图片请使用公开的 HTTPS URL 或 data URL。如果请求提供了图片 URL，请确认它指向你信任的来源。设置 `scale` 后，浏览器会把该设备像素比告诉 `srcset`、`image-set()` 与 `min-resolution` 媒体查询。
 
 ## 字体
 

@@ -282,7 +282,7 @@ const form = useForm('/users/[id]?update', { name: '' }, { params: { id } });
 
 ## `action()` 辅助函数
 
-按钮等不需要表单状态的操作用 `action()`。请求成功后它会更新页面：
+按钮等不需要表单状态的操作用 `action()`。默认情况下，请求成功后它会刷新页面：
 
 ```ts
 import { action } from '@void/react'; // 或 "@void/vue"、"@void/svelte"、"@void/solid"
@@ -297,6 +297,38 @@ if (!result.ok) {
 ```
 
 `action()` 默认为 `POST`。传入 `data`、`params` 与 `method` 可设置请求体、路由参数或 HTTP 方法。
+
+### 返回结果而不刷新页面
+
+假设你的导入页允许粘贴一批姓名。一个**预览**按钮可以显示将导入多少条，同时把列表留在屏幕上。用 `definePageAction` 包装预览处理器，并设置 `reload: false`。
+
+```ts title="pages/imports.server.ts"
+import * as v from 'valibot';
+import { defineHandler, definePageAction } from 'void';
+
+export const actions = {
+  preview: definePageAction(
+    defineHandler.withValidator({ body: v.object({ names: v.string() }) })((_c, { body }) => {
+      const names = body.names.split('\n').filter((name) => name.trim() !== '');
+      return { count: names.length };
+    }),
+    { reload: false },
+  ),
+};
+```
+
+```ts
+import { action } from '@void/react'; // 或 "@void/vue"、"@void/svelte"、"@void/solid"
+
+const reply = await action('/imports?preview', { data: { names: 'Ada\n\nGrace' } });
+if (reply.ok) console.log(reply.result?.count); // 2
+```
+
+完整的 Pages 路由会把计数放进 `reply.result`，并跳过 loader。URL 与历史记录条目保持不变，`pageData` 为 `undefined`。action 可以返回 `Date` 这类可序列化的值，也可以什么都不返回，仅确认请求。权限要在 action 或中间件中检查，因为 loader 不会运行。
+
+表单与较旧的服务端仍会刷新页面。等待期间离开或刷新页面时，`action()` 会以 `AbortError` 拒绝。服务端仍可能完成工作。在 React 中，等待时显示导航回退可能影响焦点或滚动位置。
+
+要在变更之后刷新页面，请先 await action 再调用 `router.refresh()`。公开 ISR 仍可能返回缓存的页面。
 
 调用成功返回 `{ ok: true, pageData }`。预期错误（如校验失败或冲突）返回 `{ ok: false, error }`。
 
@@ -501,5 +533,5 @@ export const action = defineHandler(async (c) => {
 | 原语           | 更新页面 | 表单状态                 | 依赖框架 |
 | -------------- | -------- | ------------------------ | -------- |
 | `useForm`      | 是       | 是（错误、dirty、reset） | 是       |
-| `action()`     | 是       | 否                       | 是       |
+| `action()`     | 默认是   | 否                       | 是       |
 | 原生 `fetch()` | 否       | 否                       | 否       |

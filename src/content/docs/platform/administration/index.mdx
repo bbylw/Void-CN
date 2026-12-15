@@ -7,6 +7,12 @@ description: 在终端里用 void platform 管理人员、项目、部署日志�
 
 针对用户、项目、部署与系统状态的运维命令需要管理员账户；连接与安装生命周期的命令使用各自的认证方式。如果你是第一次搭建平台，请先阅读[安装 Void 平台](/docs/platform)。
 
+## 平台繁忙
+
+如果控制台或 CLI 提示 **The platform is busy right now**，请等待显示的时间后重试。平台会为自己的部署保留一部分 Cloudflare API 请求，因此域名状态、迁移状态这类读取操作可能要求你重试。
+
+有两个命令会自己处理等待。`void platform deployment logs --follow` 会自动恢复流式输出；`void project analytics` 在有可用报表时会显示上次的报表，并说明它是多久之前的。如果 `void db migrate --remote` 在检查迁移状态时要求重试，请等待后再运行一次。
+
 ## 管理指南
 
 - [登录与访问](/docs/platform/administration/access)

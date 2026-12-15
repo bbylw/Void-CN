@@ -7,8 +7,24 @@ import Callout from '@/components/docs/Callout.astro';
 
 `void init` 在项目初始化过程中就会把编程智能体一并配置好：
 
-```sh
+```sh title="npm"
 npx void init
+```
+
+```sh title="pnpm"
+pnpm void init
+```
+
+```sh title="yarn"
+yarn void init
+```
+
+```sh title="bun"
+bunx void init
+```
+
+```sh title="vp"
+vpx void init
 ```
 
 新项目会得到一份指向 Void 文档的 `AGENTS.md`。在已有项目中，交互式初始化会在更新 Void 段落之前征求你的同意，并保留你其他的指令；CI 与非交互式运行会跳过这一步。

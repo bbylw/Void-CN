@@ -104,12 +104,14 @@ export const DOCS_NAV: NavGroup[] = [
       { title: '定时任务', href: '/docs/jobs' },
       { title: 'WebSocket', href: '/docs/websockets' },
       { title: '沙箱', href: '/docs/sandboxes' },
+      { title: '特性开关', href: '/docs/flags' },
     ],
   },
   {
     label: '开发与部署',
     items: [
       { title: '部署', href: '/docs/deployment' },
+      { title: '访问统计', href: '/docs/analytics' },
       { title: '测试', href: '/docs/testing' },
       { title: '远程开发', href: '/docs/remote-dev' },
       { title: '框架集成', href: '/docs/frameworks' },

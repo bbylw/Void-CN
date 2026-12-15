@@ -1,0 +1,79 @@
+---
+title: 访问统计
+description: 查看哪些页面有人访问、访问来自哪里，以及其中有多少是机器人流量。
+---
+
+import Callout from '@/components/docs/Callout.astro';
+
+假设你刚发布了一篇文章，想看看读者是从哪来的。在项目目录中打开终端，运行这条命令：
+
+```sh
+void project analytics
+```
+
+托管在 Void 平台上的项目从部署那一刻就开始统计页面浏览。任何项目成员都可以在终端或项目的 **Analytics** 页面查看最近七天的数据。
+
+```text
+Views (7d, all hosts)  ≈12,340   human 10,120   AI & bots 2,220
+▁▂▃▅▇▆▅▃▂▁▂▃▅▇▆▅▃▂▁▂▃▅▇▆▅▃
+Top pages    Views   Referrers             Views   Countries  Views
+/            4,210   (direct)              6,001   US         5,120
+/blog/hello  1,904   news.ycombinator.com    812   DE         2,010
+```
+
+这里 `/blog/hello` 大约有 1,900 次浏览。它旁边的来源统计覆盖整个项目。想知道*这篇文章*有多少浏览来自 Hacker News，就把报表收窄到这个路径。
+
+## 选择要看的范围
+
+```sh
+void project analytics --path /blog/hello --range 30d
+```
+
+现在来源、国家、设备与浏览器都只描述这篇文章最近一个月的访问。如果同一个路径存在于两个域名下，加上 `--host blog.example.com` 选择一个。要在脚本中读取报表，用 `--json`。
+
+排行榜默认显示真人流量。切换到机器人流量，可以看这周爬虫访问了哪些页面。
+
+```sh
+void project analytics --traffic bots
+```
+
+总计与趋势线仍然包含所有流量。**AI 与机器人**明细会列出已识别的爬虫，例如 GPTBot 与 Googlebot。把自己伪装成普通浏览器的爬虫，可能出现在真人流量里。[CLI 选项](/docs/reference/cli/project)
+
+## 什么算一次页面浏览
+
+打开 `/blog/hello` 再刷新一次，计为两次浏览。Void 统计成功的 HTML 请求，包括浏览器重新验证并返回 `304` 的情况。在 [Pages 应用](/docs/pages-routing)中，跟随链接时浏览器请求下一页数据，也算一次浏览。
+
+Void 在服务端统计，不需要跟踪脚本或 Cookie。它记录去掉查询串的路径、主机、来源站点、国家、设备、浏览器与已识别的机器人名称。它不保存 IP 地址与完整 User Agent。`≈` 符号表示来自采样流量的估算值。一位读者可能对应多次浏览。
+
+## 什么不算
+
+鼠标悬停在链接上可能预取页面。这次请求与打开预取的内容都不计。浏览器用后退按钮恢复缓存页面，或单页应用完全在浏览器内切换路由时，同样不计。
+
+API 调用、静态资源、重定向、错误、`HEAD` 请求、可用性监控与预览部署都不计入。如果单页应用对每个路径都返回 HTML，扫描器的请求仍可能出现在**热门页面**里。如果较早的部署会统计悬停预取，或把一次导航算成两次，请重新部署应用。
+
+## 谁能看
+
+即使是只有[读者角色](/docs/project-collaboration)的项目成员也能查看统计。报表最多每分钟刷新一次。平台繁忙时，Void 会显示最近一份报表的时间，或告诉你何时重试。
+
+## 关闭统计
+
+以所有者或项目管理员身份运行 `void project analytics off` 停止收集浏览数据，运行 `void project analytics on` 恢复。改动生效需要一两分钟。已收集的数据大约 90 天后过期。
+
+## 不记录路径的平台
+
+如果你的平台使用[精简运行日志](/docs/platform/installation/setup)，你仍然可以看到流量总计、国家、设备、浏览器与机器人数据。平台会省略路径与来源，因此没有**热门页面**列表，也没有 `--path` 过滤。
+
+## 直连 Cloudflare 部署
+
+如果你部署到自己的 Cloudflare 账户，同一条命令会读取 Cloudflare 的 zone 统计。下面查看博客自定义域名最近一天的页面加载。
+
+```sh
+void project analytics --host blog.example.com --range 24h
+```
+
+报表会说明这是 **Cloudflare zone 数据，仅页面加载**。它统计整个主机上的 HTML 加载，包括由其他 Worker 提供的页面。浏览器预取可能被计入。客户端导航不计入。zone 统计始终开启，Workers 免费版也是如此。可以请求 `24h`、`7d` 或 `30d` 的数据。来源信息不可用。
+
+- **用哪个部署目标？** CLI 使用项目保存的目标。在 `void init` 时选择 Cloudflare，或用 `void connect --platform cloudflare` 保存。一次性的 `void deploy --platform cloudflare` 不会改变已保存的目标。
+- **用哪些主机？** 使用自定义域名，或 Wrangler 配置中覆盖整个主机的路由，例如 `example.com/*` 或 `https://example.com/*`。只针对某个路径的路由、`example.com` 这样的裸路由模式，以及仅 HTTP 的路由都不符合条件。只通过 `workers.dev` 提供的应用需要先[添加自定义域名](/docs/reference/cli/domains)才能看到 zone 统计。如果[回滚](/docs/reference/cli/project)恢复了不同的路由，请运行 `void deploy` 让配置的主机重新同步。
+- **哪些算机器人？** 总计包含 Cloudflare 验证过的机器人与 Void 在 1,000 个最常见 User Agent 中识别出的机器人。超出范围时，报表会说明还有多少未检查，这些默认算作真人流量。排行榜的 `--traffic` 过滤只使用 Cloudflare 的验证结果。
+- **用哪些凭据？** 用 `void cloudflare login` 登录，或给 `CLOUDFLARE_API_TOKEN` 授予应用所在 zone 的 **Zone → Analytics → Read** 与 **Zone → Zone → Read**。如果旧的登录被拒绝，先运行 `void cloudflare logout` 再重新登录。

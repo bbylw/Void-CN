@@ -11,6 +11,8 @@ description: 处理器上下文、路由、URL 与 head 元数据的共享类型
 import type { CloudContext } from 'void';
 ```
 
+经过[校验器中间件](/docs/integrations/hono#第三方中间件)之后，处理器的 `c` 是 `CloudContext<{ out: { json: ... } }>`。这个类型参数是 Hono 的输入类型，决定 `c.req.valid()` 的类型。
+
 ## `CloudEnv`
 
 Void Worker 使用的 Hono 环境类型。它在 Hono 的 `Env` 之上扩展了 Cloudflare 绑定与上下文变量。

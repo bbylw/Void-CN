@@ -70,6 +70,8 @@ Void 会使用传入的请求把图片路径扩展为绝对 URL。对于[预渲�
 
 如果某个服务需要不同的裁剪，请为它提供单独的路由，并把对应的图片标签指向那里。例如，`twitter:image` 可以指向 1200 × 600 的卡片，而 `og:image` 为其他服务指向 1200 × 630 的版本。
 
+`OgImageResponse` 与 `renderOgImage` 也接受 [`scale`](/docs/image-generation#高密度图片)，但社交卡片请保持默认的 `1`：链接预览期望 1200 × 630 的图片，更高的倍数会产生大得多的文件。
+
 ## 缓存
 
 生产环境中，`OgImageResponse` 会设置 `Cache-Control: public, max-age=86400`。浏览器可以在 24 小时内复用同一个 URL。社交应用可能保留预览图更久。如果封面发生变化且需要读者立即看到，请给它一个新的 URL 并更新 `og:image`。清除 Void 的缓存不会移除社交应用中的副本。

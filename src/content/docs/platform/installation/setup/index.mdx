@@ -91,6 +91,7 @@ void platform install --runtime-logs minimal
 
 - 平台 Worker 与项目 Worker 都会关闭 Workers Logs。
 - 平台的日志历史只保留请求时间、方法、状态码、结果、部署、日志级别与异常名，省略 URL 与消息文本。
+- [访问统计](/docs/analytics)对每个项目默认开启，仍然会统计页面浏览，但不记录页面路径与来源。
 - 你仍然可以用 `--level` 过滤，或用 `--filter` 搜索异常名。日志视图会标明 URL 与消息未被记录。
 
 该设置作用于整个平台。之后要修改它，参见[变更运行时日志](/docs/platform/installation/maintenance)。

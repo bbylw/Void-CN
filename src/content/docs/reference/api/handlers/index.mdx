@@ -75,6 +75,23 @@ interface ValidatorSlots {
 
 每个校验槽位推断出的输出类型。如果一个 `ValidatorSlots` 包含 `body` 与 `query`，输入对象就是 `{ body: ..., query: ... }`，其类型由 schema 的输出推导。
 
+## `definePageAction(handler, options)`
+
+调用方需要一个结果，而页面现有数据仍然有效时，传入 `{ reload: false }`。例如客户端可以请求服务器时间，同时保持页面不刷新。
+
+```ts
+import { defineHandler, definePageAction } from 'void';
+
+export const actions = {
+  serverTime: definePageAction(
+    defineHandler(() => new Date()),
+    { reload: false },
+  ),
+};
+```
+
+成功时，`action()` 把日期放进 `reply.result` 返回，并跳过页面 loader。完整的服务端与客户端示例参见[返回结果而不刷新页面](/docs/pages-routing/actions-and-forms#返回结果而不刷新页面)。
+
 ## `defineMiddleware(handler)`
 
 Hono 中间件的类型安全包装。

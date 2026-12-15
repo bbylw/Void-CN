@@ -89,14 +89,46 @@ const { message } = await fetch('/api/hello');
 
 如果你在初始化时选择了目标：
 
-```bash
+```bash title="npm"
 npx void deploy
+```
+
+```bash title="pnpm"
+pnpm void deploy
+```
+
+```bash title="yarn"
+yarn void deploy
+```
+
+```bash title="bun"
+bunx void deploy
+```
+
+```bash title="vp"
+vpx void deploy
 ```
 
 如果当时跳过了部署配置，选择你的 Cloudflare 账户：
 
-```bash
+```bash title="npm"
 npx void deploy --platform cloudflare
+```
+
+```bash title="pnpm"
+pnpm void deploy --platform cloudflare
+```
+
+```bash title="yarn"
+yarn void deploy --platform cloudflare
+```
+
+```bash title="bun"
+bunx void deploy --platform cloudflare
+```
+
+```bash title="vp"
+vpx void deploy --platform cloudflare
 ```
 
 Void 会在需要时打开浏览器让你登录，构建应用、开通资源、执行迁移，然后打印出部署地址。之后的部署会使用已保存的目标。团队平台、CI 与回滚参见[部署](/docs/deployment)。

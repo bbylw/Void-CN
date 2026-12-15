@@ -228,13 +228,13 @@ pages 模式下站点级的 HTML `<head>` 默认值。用于设置标题模板�
 
 ## precompress
 
-在服务端构建中，为 `dist/client/assets` 下至少 1 KiB 的可压缩文件保存 Brotli 与 gzip 副本，并提供给接受这些编码的客户端。适用于 `target` 为 `"node"` 与 `"bun"` 的情况，此时默认开启。在其他目标上设为 `true` 会报错。Cloudflare 会自行压缩响应，Deno 构建则以未压缩形式提供资源。
-
-增加的构建时间会随客户端 JavaScript 与 CSS 的体积增长。如果前面已有会压缩响应的 CDN 或反向代理，这些副本不会带来额外收益，可以关闭：
+如果 CDN 已经为你 Node 应用的 JavaScript 与 CSS 做了压缩，可以在 Void 构建时跳过压缩：
 
 ```json
 { "target": "node", "precompress": false }
 ```
+
+Node 与 Bun 默认开启 `precompress`。Void 会为 `dist/client/assets` 下至少 1 KiB 的可压缩资源保存 Brotli 与 gzip 副本，并把浏览器接受的编码发给它。资源越大，构建时间越长。只有 Node 与 Bun 接受 `precompress: true`。Cloudflare 会自行处理压缩，Deno 提供原始文件。
 
 ## remote
 
@@ -392,6 +392,20 @@ export default defineConfig({
   },
 });
 ```
+
+### deploy.cloudflare.readinessAttempts
+
+如果新的 Worker 经常需要更多时间才能就绪，请在 `void.config.ts` 中设置检查次数上限。
+
+```ts
+import { defineConfig } from 'void/config';
+
+export default defineConfig({
+  deploy: { cloudflare: { readinessAttempts: 25 } },
+});
+```
+
+请使用正整数。只想为一次部署换一个上限，请运行 `void deploy --platform cloudflare --readiness-attempts 30`。
 
 ### deploy.cloudflare.mode
 

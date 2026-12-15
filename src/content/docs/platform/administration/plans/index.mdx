@@ -84,7 +84,9 @@ void platform config plans set team --file team-plan.json --yes
 | `concurrentBuilds`               | 同时进行的构建数                                         |
 | `buildTimeoutMinutes`            | 构建超时（分钟）                                         |
 
-每个开通的定义会占用安装所在 [Cloudflare 账户限额](https://developers.cloudflare.com/workers/platform/limits/#account-plan-limits) 中的一个 Worker。
+### Workflow 限额
+
+假设一个免费计划的项目为明天安排了五篇文章。如果五个 Workflow 实例都已启动并在休眠等待发布时间，第六个实例要先等到名额才能运行应用代码。休眠、暂停与等待中的实例仍然计入项目的限额。
 
 每个项目默认的 Workflow 限额：
 
@@ -95,7 +97,11 @@ void platform config plans set team --file team-plan.json --yes
 | Pro          |     32 |       10 |      100 |
 | 赞助与自定义 | 不限制 |   不限制 |   不限制 |
 
-重复计划限额按每个 cron 表达式计数，并在部署与回滚时生效。实例在休眠或等待事件期间仍占用自己的名额。其它实例要等到有名额后才会运行应用代码。调低限额只影响新的准入，已存在的实例可以运行完毕。当新定义需要名额时，Void 会在没有任何活跃或保留部署引用被移除的 Workflow、且 Cloudflare 不再持有它的任何实例或其结果之后回收它。若要在达到上限时替换一个 Workflow，请先部署它的移除，并等待回滚保留期与实例历史过期，或者提高限额。
+重复计划限额按每个 cron 表达式计数，覆盖项目中的所有 Workflow，回滚时也一样。调低实例限额会让正在运行的实例运行完毕。每个开通的定义还会占用安装所在 [Cloudflare 账户限额](https://developers.cloudflare.com/workers/platform/limits/#account-plan-limits) 中的一个 Worker。
+
+项目达到限额时想替换一个定义，请提高限额，或先部署它的移除。当活跃与保留的部署都不再引用旧 Workflow，且它的 Cloudflare 实例与结果已过期之后，Void 就能回收这个名额。
+
+### 构建与运行时限额
 
 `cpuMsPerRequest` 不能超过 `maxCpuMsPerRequest`；默认 CPU 上限设为不限制时，上限也必须是不限制。构建实例规格有 `standard-3`（2 vCPU、8 GiB）与 `standard-4`（4 vCPU、12 GiB）。新的构建使用新的规格与超时，正在运行的构建沿用它们已记录的设置。
 

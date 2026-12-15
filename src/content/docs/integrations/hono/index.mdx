@@ -15,7 +15,7 @@ Void 已经从 `void/html` 导出 [HTML 模板](/docs/reference/api/html)，并�
 
 ## 内置中间件
 
-在全局中间件文件或单个路由上使用 Hono 的内置中间件：
+假设 `https://example.com` 上的控制台要从你的 API 读取商品。给这些请求加上 Hono 的 CORS 中间件：
 
 ```ts
 // middleware/01.cors.ts
@@ -29,9 +29,11 @@ export default defineMiddleware((c, next) =>
 );
 ```
 
-当 `origin` 不是 `*` 时，`cors()` 会为它处理的每个响应加上 `Vary: Origin`，而[再验证](/docs/edge/revalidation)不会缓存因请求头而变化的响应，所以这里的中间件只对 `/api/` 下的路径生效。
+现在控制台可以读取 `/api/` 下的响应，其他页面保持原有的缓存行为。指定了具体来源时，`cors()` 会加上 `Vary: Origin`，而 Void 会跳过这些响应的[共享再验证](/docs/edge/revalidation)。
 
 在开发与预览环境中，你的中间件同样会处理预检请求，和在生产环境一样。如果你启用了 Vite 的 [`server.cors`](https://vite.dev/config/server-options#server-cors)，Vite 会先响应预检。预览环境默认沿用该设置，除非你覆盖 [`preview.cors`](https://vite.dev/config/preview-options#preview-cors)。
+
+如果每个访客看到的商品列表都一样，可以只为这个路由缓存一小时。
 
 ```ts
 // routes/api/products.ts（按路由使用 cache）
@@ -99,7 +101,7 @@ export const GET = defineHandler((c) => {
 
 ## 第三方中间件
 
-任何 `hono/*` 或 `@hono/*` 包都可以用。先在应用里安装该包，然后直接使用：
+要拦截已知的 AI 爬虫，请在应用里安装 `@hono/ua-blocker`，并把它加到全局中间件：
 
 ```ts
 // middleware/01.block-ai-bots.ts
@@ -111,6 +113,25 @@ export default defineMiddleware(uaBlocker({ blocklist: aiBots }));
 ```
 
 Workers 不允许在文件顶层使用定时器、随机值或 I/O。如果在创建中间件时用到了这些能力，有些包在开发环境能正常工作，但在预览与生产环境会失败，例如使用默认 store 的 `hono-rate-limiter`。要限制请求速率，可以把计数放在[持久状态](/docs/durable-state)里；在直连 Cloudflare 的部署中，也可以使用 [Workers Rate Limiting 绑定](/docs/type-safety#自定义绑定类型)。
+
+## 校验查询参数
+
+假设你的搜索路由需要一个 `q` 参数。把 Hono 的校验器传给 `defineHandler`，再用 `c.req.valid('query')` 读取校验后的值。
+
+```ts title="routes/api/search.ts"
+import { validator } from 'hono/validator';
+import { defineHandler } from 'void';
+
+export const GET = defineHandler(
+  validator('query', (query, c) => {
+    if (typeof query.q !== 'string' || !query.q.trim()) return c.text('Enter a search term', 400);
+    return { term: query.q.trim() };
+  }),
+  (c) => ({ term: c.req.valid('query').term }),
+);
+```
+
+`/api/search?q=coffee` 会返回 `{ "term": "coffee" }`。没有 `q` 时，校验器在处理器运行之前返回 `400`。同样的类型推断也适用于 `@hono/zod-validator` 的 `zValidator()`。如果有两个校验器都处理 `query`，处理器看到的是最后一个的结果。想让[类型化 fetch 客户端](/docs/typed-fetch)也检查请求体，请使用 [`defineHandler.withValidator()`](/docs/server-routing#校验)。
 
 ## 工具函数
 

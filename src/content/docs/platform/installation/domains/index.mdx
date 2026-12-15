@@ -30,7 +30,7 @@ void platform domain set example.app
 
 在测试模式下，每个应用得到一个 `workers.dev` URL。这些 URL 在你添加域名之后依然可用；此后新建的应用才会使用域名。
 
-测试 URL 支持 WebSocket、SSE 与共享 ISR 存储，但会跳过边缘响应缓存这额外一层。卸载之后，它们的转发 Worker 会保留下来等你手动清理。禁用平台与挂起项目同样会阻断这些 URL 的流量。
+测试 URL 支持 WebSocket、SSE 与共享 ISR 存储，但会跳过边缘响应缓存这额外一层。删除应用会一并删除它的转发 Worker，`void platform uninstall --purge-resources` 会删除任何残留的转发 Worker。禁用平台与挂起项目同样会阻断这些 URL 的流量。
 
 ## 其他域名选项
 
