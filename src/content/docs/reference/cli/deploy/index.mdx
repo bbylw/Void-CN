@@ -35,6 +35,7 @@ CLI 会报告进度停滞与自动恢复，并在部署被接受后最多等待 
 | `--skip-migrations`             | 部署时不应用应用或认证的 SQL 迁移；Cloudflare 与 Void 平台均支持         |
 | `--require-email`               | 邮件无法配置时直接失败，而不是不带邮件部署；需要 `--platform cloudflare` |
 | `--provision`                   | 即使所有资源都已存在也重新执行资源开通；需要 `--platform cloudflare`     |
+| `--readiness-attempts <count>`  | 覆盖一次 Cloudflare 部署中[就绪检查的最大次数](#readiness-attempts)      |
 | `--atomic`                      | 对带 Durable Objects 或 Workflows 的已有 Worker，先切流量再检查就绪状态  |
 | `--preview <name>`              | 把静态站点或 SPA 部署到一个 Cloudflare Preview；生产环境不受影响（[详情](#void-deploy---platform-cloudflare---preview-name)） |
 | `--json`                        | 与 `--preview` 一起使用时，在 stdout 打印一个 JSON 对象；其他输出都走 stderr |
@@ -45,6 +46,10 @@ Void 默认对 Cloudflare 部署使用 staged 发布。当 Cloudflare 无法对�
 当你单独执行迁移，或与预览环境共用同一个数据库时，使用 `--skip-migrations`。代码必须能在数据库当前 schema 上工作。下一次不带该 flag 的部署会应用待处理迁移。
 
 请继续保留迁移文件与 schema 校验。这个选项跳过的只是应用与认证的 SQL；发布代码时 Durable Object 类迁移仍会执行。如果某个 Void 平台不支持该 flag，请先升级平台。
+
+<a id="readiness-attempts"></a>
+
+就绪检查次数默认值与全局配置参见 [`deploy.cloudflare.readinessAttempts`](/docs/config#deploycloudflarereadinessattempts)。
 
 每次部署都会向 `~/.void/logs/` 写入一份 JSONL 日志。失败时会打印日志路径与相关信息。用 `--debug` 或 `VOID_DEPLOY_DEBUG=1` 把它同步到 stderr。
 

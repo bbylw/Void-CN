@@ -221,6 +221,50 @@ void project requests --status 5xx
 void project requests --range 24h
 ```
 
+## `void project analytics`
+
+```
+void project analytics [--range <range>] [--host <host>] [--path <path>] [--traffic <kind>] [--project <name>] [--json]
+void project analytics <on|off> [--project <name>] [--json]
+```
+
+想知道这个月访问定价页的访客从哪来，请在已关联的项目目录中运行：
+
+```sh
+void project analytics --path /pricing --range 30d
+```
+
+在 Void 平台上，报表包含随时间变化的浏览量、来源、国家、设备、浏览器与机器人流量。直连 Cloudflare 的项目读取其 zone 的页面加载。[什么算一次页面浏览](/docs/analytics#什么算一次页面浏览)
+
+| Flag               | 用途                                                                     | 默认值     |
+| ------------------ | ------------------------------------------------------------------------ | ---------- |
+| `--range <range>`  | 时间范围：`24h`、`7d`、`30d` 或 `90d`。                                   | `7d`       |
+| `--host <host>`    | 只统计项目某个主机（例如自定义域名）的浏览。                             | 所有主机   |
+| `--path <path>`    | 只统计某个页面（例如 `/pricing`）的浏览。                                | 所有页面   |
+| `--traffic <kind>` | 排行榜统计哪类流量：`human`、`bots` 或 `all`。总计与趋势线始终包含两者。 | `human`    |
+| `--project <name>` | 读取已关联项目之外的另一个项目。                                         | 已关联项目 |
+| `--json`           | 以 JSON 打印数据，便于脚本使用。                                         | 关闭       |
+
+计数是估算值，用 `≈` 标记。数字最多每分钟刷新一次。
+
+平台繁忙时，报表会附带缓存数据的时长。在脚本中读取 `stale.cachedAt` 获取时间戳，并按 `stale.retryAfterSeconds` 等待后再请求新数据。没有缓存报表时，CLI 会告诉你何时重试。
+
+`void project analytics off` 停止为该项目收集页面浏览，`on` 恢复收集。已收集的数据会保留，直到大约 90 天后过期。任何项目成员都能查看统计；只有所有者与项目管理员能开关它。
+
+项目保存的部署目标是 Cloudflare 时，该命令读取应用自定义域名与 zone 路由对应的 Cloudflare zone 统计：
+
+| 项目         | Void 平台                    | 直连 Cloudflare 部署                                        |
+| ------------ | ---------------------------- | ----------------------------------------------------------- |
+| 浏览量       | 页面加载与客户端跳转         | 仅页面加载                                                  |
+| 来源         | 显示                         | 不显示                                                      |
+| `--range`    | `24h`、`7d`、`30d`、`90d`    | `24h`、`7d`、`30d`                                          |
+| `--traffic`  | 过滤排行榜                   | `human` 只去掉 Cloudflare 验证的机器人；`bots` 只显示它们   |
+| `on` / `off` | 开始或停止收集               | 不可用：zone 统计始终开启                                   |
+| `--project`  | 读取另一个项目               | 不可用                                                      |
+| 需要         | 托管项目                     | 自定义域名或 zone 路由；可读统计的登录或令牌                |
+
+计数覆盖这些主机上的所有页面，也包括由其他 Worker 提供的路径。只在 `workers.dev` 上提供的应用没有 zone 统计。API token 需要 **Zone → Analytics → Read** 与 **Zone → Zone → Read**。参见[直连 Cloudflare 部署](/docs/analytics#直连-cloudflare-部署)。
+
 ## `void project rollback [deployId]`
 
 ```sh

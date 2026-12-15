@@ -48,14 +48,20 @@ void platform uninstall [id] --purge-data
 
 ### 移除 Void 创建的一切
 
-要删除这次安装创建的所有 Cloudflare 资源：
+先用 `--plan` 查看 Void 会按什么顺序删除哪些资源、又会保留哪些，确认之后再运行第二条命令。
 
 ```sh
 void platform uninstall [id] --purge-resources --plan
 void platform uninstall [id] --purge-resources
 ```
 
-`--purge-resources` 包含 `--purge-data` 的效果。它还会删除平台 Worker、队列、留在 dispatch namespace 中的应用 Worker、R2 bucket 及其对象、AI Gateway、平台 DNS 记录、Worker 路由与自定义域名，以及安装器创建的 Access 应用与服务令牌。计划会按删除顺序列出每一项资源，也会列出所有保留项。如果 Cloudflare 显示 AI Gateway 是在安装之后创建的（例如它被删除后又以同名重建），它会被保留并列出。
+`--purge-resources` 包含 `--purge-data` 的效果。对于安装器创建的资源，计划还会覆盖：
+
+- 平台 Worker 与队列、留在 dispatch namespace 中的应用 Worker，以及已删除应用遗留的 `workers.dev` 转发 Worker。
+- R2 bucket 及其对象，以及 AI Gateway。
+- 平台 DNS 记录、Worker 路由、自定义域名、Access 应用与服务令牌。
+
+例如你删除了 AI Gateway 又用同名新建了一个，请检查 Void 将要保留的资源列表。当 Cloudflare 报告该资源是在安装之后创建的，Void 会保留这个替代品。
 
 如果你启用了[安全审计](/docs/platform/administration/security-audits)，即便是普通的卸载也会移除扫描器 Worker、它的容器应用与镜像仓库中的镜像、扫描副本 namespace 及其 sandbox Worker，以及任何遗留的扫描副本。CLI 会列出属于另一个安装的扫描器资源，并把它们原地保留。
 
@@ -84,7 +90,7 @@ void platform uninstall [id] --purge-resources
 1. 删除平台 DNS 记录、Worker 路由与自定义域名。
 2. 如果平台会发邮件，打开发信域名所在 zone 的 **Email Routing**。删除那些把邮件送往平台 email gateway Worker 的路由规则与 catch-all 规则。然后把发信子域名从 Email Routing 中移除；如果你只是为了平台才启用 Email Routing，就把它关闭。
 3. 依次打开每个平台队列，把平台 API Worker 从它的消费者中移除。
-4. 删除平台 Worker，除 tail Worker 之外（它的名字以 `-tail` 结尾）。
+4. 如果你是用 `--workers-dev` 安装的，请先删除应用的转发 Worker。它们的名字以 `void-` 开头，后接安装 ID 的最后 12 个字符。然后 Cloudflare 才能删除 dispatch Worker。删除平台 Worker 时，保留 tail Worker（它的名字以 `-tail` 结尾）到第 7 步。
 5. 删除平台队列。
 6. 删除 dispatch namespace 中的应用 Worker，然后删除该 namespace。
 7. 删除 tail Worker。只要还有 Worker 在向它发送日志，Cloudflare 就会拒绝。

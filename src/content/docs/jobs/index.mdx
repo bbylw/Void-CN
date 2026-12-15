@@ -7,35 +7,27 @@ import Callout from '@/components/docs/Callout.astro';
 
 ## 任务文件
 
-在 `crons/**/*.ts` 中创建文件（同样支持 `.mts`、`.js`、`.mjs`）。
-
-每个任务文件必须导出：
-
-- `export const cron = "<表达式>"`（或表达式数组）
-- 一个默认处理器（推荐用 `defineScheduled` 包装）
+来记录一个每小时一次的心跳。把任务放进 `crons/`，部署时 Void 会注册它的调度。
 
 ```ts title="crons/hourly-heartbeat.ts"
 import { defineScheduled } from 'void';
+import { kv } from 'void/kv';
 
 export const cron = '0 * * * *';
 
-export default defineScheduled(async (controller, env) => {
-  await env.KV.put('jobs:last-heartbeat', controller.scheduledTime.toString());
+export default defineScheduled(async (controller) => {
+  await kv.put('jobs:last-heartbeat', controller.scheduledTime);
 });
 ```
 
-## 多个调度
+每到整点，处理器把调度时间写入 KV。具名导出 `cron` 设定调度，默认导出完成实际工作。也可以使用 `.mts`、`.js` 或 `.mjs` 文件，包括 `crons/` 的子目录。
 
-一个任务文件可以导出 cron 表达式数组：
+### 多个调度
 
-```ts title="crons/cleanup.ts"
-import { defineScheduled } from 'void';
+想在每小时半点再记录一次心跳，只改同一个文件里的 `cron` 导出：
 
+```ts
 export const cron = ['0 * * * *', '30 * * * *'];
-
-export default defineScheduled(async (controller, env) => {
-  // 每小时的 :00 与 :30 各运行一次
-});
 ```
 
 ## defineScheduled
@@ -46,17 +38,7 @@ export default defineScheduled(async (controller, env) => {
 
 ## 本地开发
 
-本地开发时调度不会自动触发。通过向 Void 的开发端点发送请求来测试任务：
-
-```text title="POST /__void/scheduled"
-Content-Type: application/json
-
-{ "cron": "<expression>", "scheduledTime": <unix_ms> }
-```
-
-把 `cron` 设置为任务导出的某个表达式。调用成功会返回 `{ "ok": true }`。
-
-启动开发服务器，复制它打印的 `curl` 命令。该命令包含端口与触发令牌。你可以用这种方式在原生 Void 应用或受支持的框架中运行任务。该触发器仅在开发服务器上可用。
+不想等下一个整点就跑一次心跳，请启动开发服务器，复制它打印的 `curl` 命令。该命令包含端口与触发令牌。本地调度只在你手动触发时运行，原生 Void 应用与受支持的框架都是如此。
 
 ```bash
 curl -X POST http://localhost:5173/__void/scheduled \
@@ -64,6 +46,8 @@ curl -X POST http://localhost:5173/__void/scheduled \
   -H "x-void-dev-trigger: <printed-token>" \
   -d '{"cron":"0 * * * *","scheduledTime":'"$(date +%s000) "'}'
 ```
+
+任务运行完成后，开发服务器返回 `{ "ok": true }`。如果返回 `404`，请检查请求中的表达式是否与某个任务导出的表达式一致。`scheduledTime` 是毫秒级 Unix 时间戳。
 
 ## 部署行为
 

@@ -7,6 +7,8 @@ description: 从 Drizzle schema 生成迁移、应用迁移，并更新本地数
 
 把 Drizzle schema 直接应用到开发数据库，不生成迁移文件。D1 更新的是本地数据库；PostgreSQL 与 MySQL 使用 `.env` 里的 `DATABASE_URL`。
 
+在 D1 上，push 会保留迁移历史，包括用 `migrations_table` 设置的自定义 Wrangler 日志表。你在 Drizzle schema 中声明的表仍由该 schema 管理。
+
 原型阶段快速迭代 schema 时用它。部署之前，请用 `void db generate` 生成迁移文件并逐一检查。
 
 ## `void db generate`

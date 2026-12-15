@@ -9,13 +9,13 @@ description: 生成 Drizzle 数据表，以及用于列表、创建与按 ID 取
 void gen model <name> [columns...]
 ```
 
-生成一张 Drizzle 数据表、列表与创建路由，以及一个按 ID 取回单行的路由。
+要给博客加文章，可以一次生成数据表与它的 API 路由。
 
 ```sh
 void gen model posts title:string body:text published:boolean
 ```
 
-会创建：
+这个命令会创建下列文件，并更新你的 schema 导出。
 
 - `db/schema/posts.ts`：一张包含 `id`、`createdAt`、`updatedAt` 以及你所给列的表
 - `db/schema.ts` 中的一处导出
@@ -25,9 +25,11 @@ void gen model posts title:string body:text published:boolean
 
 生成的路由会从 `package.json` 自动识别你的校验库（`valibot`、`zod` 或 `arktype`）。都找不到时会提示你选择一个，或跳过校验。运行 `void db push` 在本地应用 schema，或在部署之前用 `void db generate` 生成迁移。
 
-列的写法：`name:type` 或 `name:type?`（可空）。可用类型：`string`、`text`、`datetime`、`integer`、`boolean`、`real`、`blob`。
+必填列用 `title:string`，可空列用 `subtitle:string?`。支持的类型有 `string`、`text`、`datetime`、`integer`、`boolean`、`real` 与 `blob`。每列的名字必须唯一。`id`、`created_at` 与 `updated_at` 由 Void 提供。
 
-模型名必须由小写字母、数字与下划线组成（例如 `posts`、`user_roles`）。已有文件永远不会被覆盖。
+模型名要能直接当作 TypeScript 变量使用，例如 `posts` 或 `user_roles`。以小写字母开头，只用小写字母、数字与下划线。
+
+要给已有的 `posts` 表加一列，请编辑 `db/schema/posts.ts` 并运行 `void db generate`。再次运行模型生成器时，它在找到这个 schema 文件后就会停下，不会动你的文件。
 
 ## `void gen migration`
 

@@ -48,6 +48,7 @@ import Callout from '@/components/docs/Callout.astro';
 | `void secret put <name=value>`    | 设置生产环境密钥                                                        |
 | `void secret list`                | 列出生产环境密钥                                                        |
 | `void secret sync <file>`         | 从 dotenv 文件批量上传密钥                                              |
+| `void flags set <key> <value>`    | 创建特性开关或修改它的线上默认值                                        |
 | `void env check [--remote]`       | 校验 `env.ts` schema                                                    |
 | `void env types`                  | 从 `env.ts` 重新生成 `.void/env.d.ts`                                   |
 | `void auth login`                 | 用项目已保存的目标登录，或选择一个目标                                  |
@@ -58,6 +59,7 @@ import Callout from '@/components/docs/Callout.astro';
 | `void connect <url>`              | 让 CLI 连接到一个 Void 平台；主机名默认使用 HTTPS                       |
 | `void project link`               | 把当前目录关联到一个项目                                                |
 | `void project logs`               | 查看已部署项目的运行时日志                                              |
+| `void project analytics`          | 查看页面浏览、热门页面、来源与 AI/机器人流量（或 `on`/`off`）           |
 | `void project requests`           | 查看请求级别的流量（状态码、方法、耗时）                                |
 | `void project rollback`           | 回滚到上一次部署                                                        |
 | `void project cancel`             | 取消进行中的部署                                                        |
@@ -76,6 +78,8 @@ import Callout from '@/components/docs/Callout.astro';
 | `void email domain`               | 在 Cloudflare zone 上用自己的域名收发邮件                               |
 | `void init`                       | 配置新的或已有的项目，包括编码 agent                                    |
 | `void migrate`                    | 更新项目配置                                                            |
+
+`void flags set` 的键由 1–64 个字母、数字、下划线或连字符组成，取值可以是字符串或 JSON 值。请在项目目录中运行该命令，以更新它保存的部署目标。[特性开关](/docs/flags#放量上线)
 
 平台管理相关内容见[套餐与账户限额](/docs/platform/administration/plans)、[用户与项目](/docs/reference/cli/platform-users)，以及 [AI 日志记录](/docs/reference/cli/platform-users)。
 

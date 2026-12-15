@@ -145,6 +145,8 @@ Void 创建 Worker 时，请为账户授予 **Workers → Admin**。之后的部
 
 邮件相关：先在本地运行 `void email setup --platform cloudflare`，提交 `void.lock.json`，并在 CI 中传入 `--require-email`。这个 token 还需要 Zone Read 与 Email Sending Edit；带有 `email/` 处理器的应用另需 Email Routing Edit。
 
+要用 API token 运行 [`void project analytics`](/docs/analytics#直连-cloudflare-部署)，token 需要应用所在 zone 的 **Zone → Analytics → Read** 与 **Zone → Zone → Read**。
+
 #### Cloudflare Access
 
 本地部署到受 Access 保护的 Worker 时，可以使用短时效的用户会话：
@@ -198,7 +200,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-      - uses: pnpm/action-setup@v5
+      - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v6
         with: { node-version: lts/*, check-latest: true, cache: pnpm }
       - run: pnpm install --frozen-lockfile
@@ -231,7 +233,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           ref: ${{ github.event.pull_request.base.ref }}
-      - uses: pnpm/action-setup@v5
+      - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v6
         with: { node-version: lts/*, check-latest: true, cache: pnpm }
       - run: pnpm install --frozen-lockfile

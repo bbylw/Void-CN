@@ -105,11 +105,17 @@ export default defineConfig({
 
 ## 部署到 Void 平台
 
-用 `void deploy --platform void` 部署应用。Void 会为项目中的每个定义分别创建 Workflow。两个项目可以使用相同的 Workflow 与实例名称。
+把负责排期发文的那个应用部署到你们团队的平台：
 
-`cloudflare.workflows` 中的 Workflow 调度、并发、步骤上限和保留设置会在部署与回滚时生效。账号范围内的资源名称由平台选择。
+```sh
+void deploy --platform void
+```
 
-实例使用它首次运行时的活跃部署。在休眠、新部署或回滚之后，它会在同一个部署上恢复。项目的[计划](/docs/platform/administration/plans)决定了可以创建多少个 Workflow、可以在它们之间激活多少个周期性 cron 调度，以及可以同时运行多少个实例。超出容量的实例会等待。只发布静态站点时，运行 `void deploy --platform void --dir dist/client`。
+假设部署新版本时，有一篇文章正在等待发布时间。那个实例醒来后会用它启动时的代码跑完。回滚也一样。新实例使用它们首次运行时生效的部署。
+
+每个 Workflow 属于它所在的项目。另一个项目同样可以把它的 Workflow 叫 `publish-post`，并使用相同的实例 ID。Cloudflare 资源名称由平台选择，`cloudflare.workflows` 中的调度、并发、步骤上限与保留设置会在部署与回滚时生效。
+
+你的项目[计划](/docs/platform/administration/plans)限制了定义数、重复计划与未完成的实例。项目达到实例上限后，新实例要等待名额。只发布静态站点时，运行 `void deploy --platform void --dir dist/client`。
 
 ## 部署到 Cloudflare
 

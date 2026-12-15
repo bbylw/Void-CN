@@ -5,12 +5,19 @@ description: 在 TanStack Start 的 Vite 插件旁边加上 voidPlugin()，即�
 
 在 [TanStack Start](https://tanstack.com/start/latest) 的 Vite 插件旁边加上 `voidPlugin()`，就能使用 Void 的数据库、存储与部署能力。Void 已内置 Cloudflare 适配器。
 
+Void 支持 React 版（`@tanstack/react-start`）与 Solid 版（`@tanstack/solid-start`）的 TanStack Start。
+
 ## 接入步骤
 
 ### 1. 创建新项目
 
-```bash
-npm create @tanstack/start@latest my-app
+```bash title="React"
+npx @tanstack/cli@latest create my-app --framework react --build-tool vite
+cd my-app
+```
+
+```bash title="Solid"
+npx @tanstack/cli@latest create my-app --framework solid --build-tool vite
 cd my-app
 ```
 
@@ -22,19 +29,17 @@ npm install -D void
 
 ### 3. 配置 `vite.config.ts`
 
-```ts
-import { tanstackStart } from '@tanstack/react-start/plugin';
-import react from '@vitejs/plugin-react';
-import { defineConfig } from 'vite';
-import { voidPlugin } from 'void';
+把下面这行导入加进起始模板的 `vite.config.ts`：
 
-export default defineConfig({
-  plugins: [
-    voidPlugin(), // 必须放在框架插件之前
-    tanstackStart(),
-    react(),
-  ],
-});
+```ts
+import { voidPlugin } from 'void';
+```
+
+React 与 Solid 都一样：在已有的 `plugins` 数组中，把 `voidPlugin()` 插到 `tanstackStart()` 的正前方。
+
+```diff
++    voidPlugin(),
+     tanstackStart(),
 ```
 
 ### 4. 部署
@@ -56,7 +61,7 @@ void deploy
 
 ```tsx
 import { users } from '@schema';
-import { createServerFn } from '@tanstack/react-start';
+import { createServerFn } from '@tanstack/react-start'; // 或 "@tanstack/solid-start"
 import { db } from 'void/db';
 
 const getUsers = createServerFn().handler(async () => {
@@ -89,7 +94,7 @@ export default defineConfig({
 路径相对于应用根目录。在这个模块里默认导出 TanStack 的请求处理器，并补上你自己的具名导出：
 
 ```ts
-import handler from '@tanstack/react-start/server-entry';
+import handler from '@tanstack/react-start/server-entry'; // 或 "@tanstack/solid-start/server-entry"
 
 export { Counter } from './counter';
 export default handler;
