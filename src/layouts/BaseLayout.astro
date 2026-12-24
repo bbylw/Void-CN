@@ -104,7 +104,7 @@ const ogImage = new URL('/og.png', Astro.site ?? 'https://void-cn.pages.dev').hr
     <!-- 跨文档 view transition 的新页快照需等正文解析完，否则会淡入到空白页（正文之后无需再阻塞）。 -->
     <link rel="expect" href="#main" blocking="render" />
 
-    <!-- Speculation Rules：本站是纯静态 MPA，prefetch 收益明确、代价低。
+    <!-- Speculation Rules：此站为纯静态 MPA，prefetch 收益明确、代价低。
          只做 prefetch（不做 prerender）：prerender 会提前执行目标页的脚本，
          对这个站点属于「用不上却先付钱」。eagerness 用 moderate：等悬停等较强信号再拉，
          避免文档页动辄上百条侧栏链接被全量预取。不支持的浏览器会忽略整个标签。

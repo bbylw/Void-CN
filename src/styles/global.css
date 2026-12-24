@@ -44,7 +44,7 @@
    推导（CSS Fonts 4：size-adjust 同时缩放字形与指标，override 为 font-size 的百分比）：
      size-adjust      = x(webfont) / x(fallback)
      *-override       = metric(webfont) / size-adjust
-   本站正文普遍带显式 line-height，因此行盒收益有限，主要收益来自 x 高度对齐后的
+   页面正文普遍带显式 line-height，因此行盒收益有限，主要收益来自 x 高度对齐后的
    文字视觉大小与折行位置不变。中文不受影响：Arial / Courier New 没有 CJK 字形，
    逐字符匹配会继续落到栈后面的 PingFang SC / Microsoft YaHei，中文栈保持原样。
    不支持这些 descriptor 的旧浏览器（Baseline 2024-07 前）直接忽略，退回普通回退字体。
