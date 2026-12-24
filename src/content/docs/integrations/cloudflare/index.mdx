@@ -5,6 +5,8 @@ description: 部署到 Cloudflare Workers。Void 检测应用用到的资源、�
 
 Void 运行在 Cloudflare Workers 上。它会检测你的应用使用了哪些资源、创建对应绑定，并部署到你的账户。
 
+要使用共享的部署环境，可以用 [Void 浏览器安装器](/docs/self-hosted-platform) 搭建团队平台。团队成员用各自的登录信息[连接到平台](/docs/deployment#部署到团队平台)。
+
 ## 绑定
 
 在 Void 的路由与中间件里使用 `c.env`：
@@ -82,6 +84,76 @@ export default defineConfig({
 
 环境变量在 `env.ts` 中声明，本地值写在 `.env` 里，生产环境的服务端值用 `void secret put` 设置，参见[环境变量](/docs/env-vars)。
 
+## 保留你的 Worker 入口
+
+你可以把已有的模块 Worker 部署到自己的 Cloudflare 账户，并保留它的路由。把 `cloudflare.main` 设为导出带 `fetch` 的默认处理器对象的文件。Void 会保留该对象的其他处理器（包括 `scheduled`），并为 Durable Objects 与 RPC 重新导出具名类。
+
+当没有识别出框架或 Void 后端（包括 Void Auth）时使用这种接入方式。重定向、重写、响应头与 HTTPS 强制都保留在 Worker 或其 Cloudflare zone 中。已有的队列生产者与消费者在 `cloudflare.queues` 下单独声明。如果你的应用已把 `src/env.ts`、`src/routes/` 这类文件用于自身用途，把 `sourceDir` 指向单独的目录来存放 Void 约定。
+
+```ts
+// void.config.ts
+import { defineConfig } from 'void/config';
+
+export default defineConfig({
+  sourceDir: 'server',
+  cloudflare: {
+    name: 'my-worker',
+    main: 'src/index.ts',
+    version_metadata: { binding: 'VERSION' },
+    compatibility_date: '2026-02-24',
+  },
+  inference: { build: 'vp build --config vite.worker.ts' },
+});
+```
+
+把现有 Worker 的设置复制到 `cloudflare`，包括绑定、路由、定时任务以及完整的 Durable Object 迁移历史。对于已有的 Worker，显式把 `routes`、`workers_dev` 与 `preview_urls` 设为当前值，这样 Void 才能在首次部署时保留流量。Worker 没有路由时用 `routes: []`。配置只保留单一来源。
+
+如果提供了容器镜像，在部署前保留提供镜像摘要的步骤。如果你自己的 SQLite Durable Object 用 Cloudflare 托管镜像启动沙箱，在其 `cloudflare.containers` 条目中省略 `images`。设置 `scheduling_policy: 'durable_object'`，并通过 `class_name` 或 Durable Object 的 `exports` 条目关联容器。Void 会把该关联写进构建产物，而不运行 Docker。构建完成后运行 `cf deploy --prebuilt`，在上传各个版本之前先开通新的沙箱。
+
+```ts
+// vite.worker.ts
+import { voidPlugin } from 'void';
+
+export default { plugins: [voidPlugin()] };
+```
+
+如果 Worker 引入了前端构建产物，先运行已有的前端构建。Void 把 `Text` 与 `Data` 规则匹配到的文件作为独立的 Worker 模块上传。即使 `Text` 规则匹配到 JavaScript 文件，导入仍返回字符串与 ArrayBuffer。你仍可以把 `ASSETS` 这个名字用于自己的绑定，例如 R2 桶。
+
+对于独立的前端构建，把 `cloudflare.assets.directory` 指向其产物，并给静态资源一个绑定（例如 `UI_ASSETS`）。该目录要与 Worker 的构建产物分开。运行 `void deploy` 之前先构建前端。对于独立 Worker，Void 把预构建目录用作 Vite 的 `publicDir`。如果你设置了 `publicDir`，或 Vite 构建了客户端入口，客户端构建由 Vite 控制。如果产物目录为空，检查构建命令与 `.assetsignore`。
+
+用 `cf` 准备 Cloudflare Worker 部署时，Void 会分别列出 Worker JavaScript、其他模块与静态资源的未压缩体积。Worker 总体积不含 source map。运行时内存需要单独测量。
+
+你的 Worker 处理所有请求，包括部署检查。在常规访问检查之后注册 `GET /__void/ready`。例如在 Hono 应用中，把该路由加在认证 middleware 之后、任何兜底路由之前。
+
+```ts
+app.get('/__void/ready', (c) =>
+  c.json({ ready: true, versionId: c.env.VERSION.id }, 200, { 'Cache-Control': 'no-store' }),
+);
+```
+
+用上面的显式配置运行 `void deploy --platform cloudflare`。[交互式关联流程](#部署已有的-worker) 对已有资源有单独的限制。如果你使用 [Cloudflare Access](#cloudflare-access)，就绪请求需要 Worker 接受的身份。保留应用的冒烟测试，以验证用户依赖的路由与绑定。
+
+## 具名 Worker 导出
+
+要让另一个 Worker 通过 RPC 调用你的应用，在应用源目录（默认是项目根目录）的 `worker.exports.ts` 中导出一个类。
+
+```ts
+// worker.exports.ts
+import { WorkerEntrypoint } from 'cloudflare:workers';
+
+export class Greeting extends WorkerEntrypoint {
+  hello(name: string) {
+    return `Hello, ${name}`;
+  }
+}
+```
+
+在调用方 Worker 中，把 service 绑定的 `entrypoint` 设为 `Greeting`。绑定名为 `WELCOME` 时，调用 `await env.WELCOME.hello('Void')` 返回 `Hello, Void`。
+
+你也可以按名字重新导出类，例如 `export { Greeting } from './greeting'`。逐个显式列出名字，以便 Void 检测与生成类的冲突。Void 拥有默认导出，处理请求与定时事件。该文件同样接受 `.mts`、`.js` 与 `.mjs`。
+
+这个约定适用于 Void 自己的 Cloudflare Worker。框架适配器使用自己的入口文件。仅导出一个类不会创建绑定或迁移。要自动开通，使用[原生 Durable Object 类](/docs/durable-state#原生-durable-object-类)。
+
 ## 部署到你自己的 Cloudflare 账户
 
 在 `void init` 时选择 Cloudflare，然后部署：
@@ -91,6 +163,10 @@ void deploy
 ```
 
 Void 会打开浏览器让你登录，如果你有多个账户，它会询问使用哪一个。浏览器没有自动打开时，跟着终端里给出的链接操作并确认打印出的代码。
+
+账户列表只显示当前登录的 Cloudflare 用户可以访问的账户。要使用不在列表中的账户，运行 `void cloudflare login`，以能访问该账户的用户身份登录。设置了 `CLOUDFLARE_API_TOKEN` 时，列表改为显示该 token 可访问的账户，因此请使用目标账户对应的 token。CI 中，为该账户设置 `CLOUDFLARE_ACCOUNT_ID` 与 `CLOUDFLARE_API_TOKEN`。
+
+Void 会保存你选择的账户，之后的部署复用它，即使你改用另一个用户登录。要切换账户，在 `void.config.ts` 中把 `cloudflare.account_id`（或 `wrangler.jsonc` 中的 `account_id`）设为新账户 ID，再重新部署。`void cloudflare status` 会列出你能访问的账户及其 ID。
 
 如果之后再配置部署，运行 `void connect --platform cloudflare`。只想在某一次部署中选择 Cloudflare，运行：
 
@@ -122,24 +198,38 @@ void deploy
 
 ### 部署过程中发生了什么
 
-Void 会创建缺失的资源、构建应用、检查密钥与迁移、上传 Worker、验证就绪状态，最后更新流量与触发器。资源 ID 保存在 `void.lock.json` 中。
+Void 会先检查必需的密钥是否都已设置，再创建缺失的资源、构建应用、再次检查迁移与密钥、应用迁移、上传 Worker、验证就绪状态，最后更新流量与触发器。资源 ID 保存在 `void.lock.json` 中。
 
-构建或校验失败时，账户里可能已经开出了一些资源。第一次部署请只在一台机器上执行，提交 lock 文件之后再从其他机器或 CI 部署。
+缺少密钥会在开通资源或构建应用之前停止部署。第二次检查会捕捉到构建期间被删除的密钥，在迁移或上传之前拦截。用 `void secret put <NAME>` 设置后重新部署。构建或后续检查失败时，账户里可能已经开出了一些资源。第一次部署请只在一台机器上执行，提交 lock 文件之后再从其他机器或 CI 部署。
 
 使用邮件的应用需要在 `void.config.ts` 里设置 `email.from`。Void 会在构建前检查域名配置，并在需要改动时先征询你。参见[邮件](/docs/email/domains)。
+
+#### 登录成了错误的 Cloudflare 用户
+
+在构建或创建任何东西之前，Void 会检查它的 Cloudflare 凭据能否读取部署账户中的 Workers。用户可能是账户成员但没有 Workers 访问权限，所以仅在 `void cloudflare status` 中看到该账户还不够。如果 Cloudflare 拒绝，部署会停止并报错，错误信息会写明账户与 Void 当前登录的用户。在项目文件夹中运行 `void cloudflare login`，以能访问该账户 Workers 的用户身份登录。
+
+Void 按以下顺序使用最先找到的凭据：
+
+1. `CLOUDFLARE_API_KEY` 配合 `CLOUDFLARE_EMAIL`（Global API Key）。
+2. `CLOUDFLARE_API_TOKEN`。
+3. `void cloudflare login` 的会话。
+
+设置了其中某个变量时，把它换成目标账户的凭据，或者取消设置以使用登录会话。单独执行 `wrangler login` 不会改变 Void 部署时所用的用户。
+
+Void 与 `cf` CLI 共享登录状态，`cf auth login` 的会话在 Void 中同样有效。如果你使用 `cf` 配置文件，Void 以绑定到项目文件夹的配置文件（或设置了 `CLOUDFLARE_AUTH_PROFILE` 时用该变量指定的配置文件）登录并部署，错误信息会写明该配置文件。`void cloudflare login` 与 `logout` 作用于该配置文件，而不是默认配置文件；`void cloudflare status` 显示当前使用的配置文件。
 
 ### 从 CI 部署
 
 按需设置以下 CI 密钥与变量：
 
-| 名称                                             | 什么时候需要                                                                                                                                  |
-| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CLOUDFLARE_API_TOKEN`                           | 必需。首次部署需要 Workers Admin，部署到已有 Worker 时 Workers Editor 即可。                                                                  |
-| `CLOUDFLARE_ACCOUNT_ID`                          | 当这个 token 能访问多个账户时。                                                                                                               |
-| `DATABASE_URL`                                   | PostgreSQL 与 MySQL 的资源开通与迁移。                                                                                                        |
-| `CLOUDFLARE_WORKERS_SUBDOMAIN`                   | 启用了 workers.dev 且该版本没有预览 URL 时。填 `my-team` 或 `my-team.workers.dev`。当 `workers_dev` 为 false 时，账户子域名不会生成就绪 URL。 |
-| `CF_ACCESS_CLIENT_ID`、`CF_ACCESS_CLIENT_SECRET` | 就绪 URL 受 Cloudflare Access 保护时。                                                                                                        |
-| `CF_ACCESS_READINESS_ORIGIN`                     | Access 保护的是某个路由或自定义域名且 `workers_dev` 为 `false` 时，参见 [Cloudflare Access](#cloudflare-access)。                             |
+| 名称                                             | 什么时候需要                                                                                                                                    |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CLOUDFLARE_API_TOKEN`                           | 必需。首次部署需要 Workers Admin，部署到已有 Worker 时 Workers Editor 即可。                                                                    |
+| `CLOUDFLARE_ACCOUNT_ID`                          | 当这个 token 能访问多个账户时。                                                                                                                 |
+| `DATABASE_URL`                                   | PostgreSQL 与 MySQL 的资源开通与迁移。                                                                                                          |
+| `CLOUDFLARE_WORKERS_SUBDOMAIN`                   | 当 Void 无法从 Cloudflare 读取你的 workers.dev 子域名时。填 `my-team` 或 `my-team.workers.dev`。`workers_dev` 为 false 时，它不会生成就绪 URL。 |
+| `CF_ACCESS_CLIENT_ID`、`CF_ACCESS_CLIENT_SECRET` | 就绪 URL 受 Cloudflare Access 保护时。                                                                                                          |
+| `CF_ACCESS_READINESS_ORIGIN`                     | Access 保护的是某个路由或自定义域名且 `workers_dev` 为 `false` 时，参见 [Cloudflare Access](#cloudflare-access)。                               |
 
 Void 创建 Worker 时，请为账户授予 **Workers → Admin**。之后的部署中，Worker 本身只需要 **Workers → Editor**。部署要在某个 zone 上新增、更新或删除路由或自定义域名时，还要为该 zone 添加 **Workers Routes Write**；并授予对 Void 读取或开通的任何资源的访问权，例如 D1 或 KV。参见 [Cloudflare Workers 角色与权限](https://developers.cloudflare.com/workers/authorization/workers/)。
 
@@ -157,13 +247,17 @@ export CF_ACCESS_TOKEN="$(cloudflared access token --app=https://<worker>.<accou
 
 Void 用 Access 凭据做就绪检查，但不会保存它们。如果检查被拒绝，部署就会失败。此时首次部署的引导流程可能已经在 Access 之后处于生效状态。
 
-默认情况下，Void 只把 Access 凭据发往 `workers.dev` 的 URL。当 `workers_dev` 为 `false` 时，Void 可以通过你的第一个路由或自定义域名做就绪检查。要把凭据发往那里，就把该主机名的 origin 设为 `CF_ACCESS_READINESS_ORIGIN`：
+默认情况下，Void 只把 Access 凭据发往你账户中的 `workers.dev` URL。有些 Worker（例如带有 Durable Objects 的）每个版本没有预览 URL。Void 随后会向 Cloudflare 确认账户子域名，并检查 Worker 自己的 `workers.dev` URL。如果无法确认子域名，Void 会扣留凭据，部署失败。此时首次部署或 `--atomic` 部署可能已经上线。把 `CLOUDFLARE_WORKERS_SUBDOMAIN` 设为你的账户子域名后重试。
+
+如果 `workers_dev` 为 `false`，Void 可以通过你的第一个路由或自定义域名做就绪检查。要把凭据发往那里，就把该主机名的 origin 设为 `CF_ACCESS_READINESS_ORIGIN`：
 
 ```sh
 export CF_ACCESS_READINESS_ORIGIN="https://app.example.com"
 ```
 
-这个变量要设置在执行 `void deploy` 的 shell 或 CI 环境里。请填写你控制的、确实为这个 Worker 提供服务的主机名对应的精确 HTTPS origin；Void 会把 Access 凭据发到那里。
+请填写你控制的、确实为这个 Worker 提供服务的主机名对应的精确 HTTPS origin；Void 会把 Access 凭据发到那里。
+
+`CLOUDFLARE_WORKERS_SUBDOMAIN` 与 `CF_ACCESS_READINESS_ORIGIN` 设置在执行 `void deploy` 的 shell 或 CI 环境中。Void 会忽略 `void.config.ts` 赋给 `process.env` 的值，包括通过 dotenv 导入的值。
 
 ### Pull Request 预览
 
@@ -192,7 +286,7 @@ concurrency:
   cancel-in-progress: ${{ github.event.action != 'closed' }}
 jobs:
   deploy:
-    # 来自 fork 与 Dependabot 的 Pull Request 拿不到仓库密钥。
+    # 来自 fork 与 Dependabot 的 Pull Request 拿不到项目密钥。
     if: >-
       github.event.action != 'closed' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
@@ -256,21 +350,27 @@ PostgreSQL 与 MySQL 需要在部署过程中提供 `DATABASE_URL`。Void 用它
 
 用 `void secret put <NAME>` 设置生产环境的服务端值。Void 会保留远端已有的密钥，并在需要认证的应用里创建 `BETTER_AUTH_SECRET`。本地 `.env` 的值永远不会被部署上去。
 
-### 就绪检查与回滚
+### 原子部署
 
-Void 会先检查上传的版本，再给它导流量。如果 Worker 没有公开 URL——workers.dev 已关闭，且没有配置路由或自定义域名——Void 会跳过就绪检查直接激活。
+如果你新增、重命名或删除 Workflow 或 Durable Object 类，Void 可能会要求以原子方式部署已有的 Worker。先审阅这些类改动。新版本会在 Void 检查就绪之前就收到流量。Durable Object 类迁移无法跨迁移边界回滚。
 
-就绪检查或触发器更新失败时，Void 会恢复上一次的部署。如果触发器更新失败且无法恢复原来的触发器（例如其他工具随后做过部署，或来自一个空的草稿），新版本会继续在服务流量，错误信息里会写明当前服务流量的版本号。
-
-用 Void 部署之前，先在 Cloudflare 里完成或取消灰度发布（gradual rollouts）。
-
-如果你新增、重命名或删除 Workflow 或 Durable Object 类，Cloudflare 可能会要求以原子方式部署已有的 Worker。审阅这些类改动后，带上 `--atomic` 重新运行部署。
+如果你设置了 [`cloudflare.durable_objects.code_update_strategy`](/docs/durable-state#部署类迁移)，Void 会给出警告，并在本次部署使用 Cloudflare 的默认值。你可以保持配置不变。
 
 ```sh
 void deploy --platform cloudflare --atomic
 ```
 
-想让每次部署都这样，设置 `deploy: { cloudflare: { mode: 'atomic' } }`。原子部署会在就绪检查之前就把流量切到新版本。Durable Object 的类迁移一旦越过其迁移边界就无法回滚。
+下一次 staged 部署时，Void 会再次应用你的策略。要每次都以原子方式部署，把 [`deploy.cloudflare.mode`](/docs/config#deploycloudflaremode) 设为 `'atomic'`。
+
+### 就绪检查与回滚
+
+在 staged 部署中，Void 会先检查上传的版本，再给它导流量。如果 Worker 没有公开 URL——workers.dev 已关闭，且没有配置路由或自定义域名——Void 会跳过就绪检查直接激活。
+
+就绪检查或触发器更新失败时，Void 会恢复上一次的部署。如果触发器更新失败且无法恢复原来的触发器（例如其他工具随后做过部署，或来自一个空的草稿），新版本会继续在服务流量，错误信息里会写明当前服务流量的版本号。
+
+用 Void 部署之前，先在 Cloudflare 里完成或取消灰度发布（gradual rollouts）。
+
+Void 只向 Cloudflare 发起一次发布。如果 Cloudflare 返回服务器错误、超时或断开连接，发布可能已经上线也可能没有，因此 Void 会停止，不会重试发布，也不会改动路由与触发器。用 `void project status` 查看当前服务流量的版本，再重新部署。
 
 新 Worker 可能需要先有一次生效的部署，之后才能做就绪检查。如果 staged 上传失败，请保留 `.void/cloudflare-candidate.json`，以便在同一份代码检出上重试。
 
@@ -305,7 +405,7 @@ Void 可以部署原生应用、静态站点、SPA、受支持的 SSG，以及�
 - `--skip-build` 适用于已有的静态产物。Worker 应用必须重新构建。
 - `--preview` 仅适用于静态站点与 SPA。
 - 不支持 Cloudflare 的命名环境。每个目标请使用独立的 Void 项目配置。
-- Sandbox 需要 Workers Paid 套餐与 Docker，套餐与 token 权限要求参见 [Sandbox 要求](/docs/sandboxes)。
+- Sandbox 需要 Workers Paid 套餐，部署时会用 Docker 构建镜像。`void dev` 可以在没有 Docker 的情况下运行，但本地沙箱需要它。套餐与 token 权限要求参见 [Sandbox 要求](/docs/sandboxes#前置要求)。
 - 向任意收件人发信，以及没有 `email/` 处理器的应用的全部发信行为，都需要 Workers Paid 套餐。有处理器的应用在 Workers Free 上仍可使用收件与已验证收件人，参见[邮件](/docs/email/domains)。
 - Node.js、Bun 与 Deno 走[各自的部署路径](/docs/integrations/nodejs-bun-deno)。
 
@@ -349,4 +449,4 @@ void secret put OPENAI_API_KEY
 
 `revalidate()` 会清除共享存储和当前数据中心的边缘缓存。其他数据中心在自身缓存寿命到期前仍可能返回缓存响应；在尚未渲染过该 HTML 的数据中心里，页面的数据请求会实时生成。
 
-每次部署都从一份全新的缓存开始。
+Worker 的每个新版本都从一份全新的缓存开始：每次部署，以及 `void secret put` 或 `void secret sync` 引起的每次密钥变更，都是如此。

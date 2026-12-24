@@ -203,19 +203,22 @@ if (result.ok) {
 }
 ```
 
-在 30 天内，用相同负载重复同一个键会返回已记录的结果，不会再向服务商提交一次。用不同负载复用同一个键会返回 `IDEMPOTENCY_CONFLICT`。响应丢失或服务商请求被中断可能返回 `OUTCOME_UNKNOWN`；请查看 `void email logs`，或用同一个键重发。换一个新键就是一次新的发送，可能造成重复投递。原生 Cloudflare 绑定发送不支持平台幂等键。
+在 30 天内，用相同负载重复同一个键会返回已记录的结果，不会再向服务商提交一次。用不同负载复用同一个键会返回 `IDEMPOTENCY_CONFLICT`。响应丢失或服务商请求被中断可能返回 `OUTCOME_UNKNOWN`；请查看 `void email logs`，或用同一个键重发。换一个新键就是一次新的发送，可能造成重复投递。
 
-| 错误码                   | 含义                                   |
-| ------------------------ | -------------------------------------- |
-| `BINDING_MISSING`        | 没有配置邮件通道。                     |
-| `INVALID_FROM`           | 发件人非法，或不属于该项目的授权范围。 |
-| `INVALID_TO`             | 收件人列表非法，或超过 50 个收件人。   |
-| `UNVERIFIED_DESTINATION` | 在当前策略下该收件人还需要验证。       |
-| `MIME_ERROR`             | 邮件内容非法，或超出大小限制。         |
-| `QUOTA_EXCEEDED`         | 已用满平台或服务商配额。               |
-| `IDEMPOTENCY_CONFLICT`   | 该键已被用于另一个负载。               |
-| `OUTCOME_UNKNOWN`        | 发送可能已到达服务商；不要盲目重发。   |
-| `UPSTREAM_ERROR`         | 服务商或平台拒绝了请求。               |
+幂等键需要 Void 平台。在你自己的 Cloudflare 账户上，`SEND_EMAIL` 绑定无法去重，因此带 `idempotencyKey` 的发送会返回 `PLATFORM_REQUIRED`，且不会发出邮件。请在那里移除该键，或部署到 Void 平台。
+
+| 错误码                   | 含义                                              |
+| ------------------------ | ------------------------------------------------- |
+| `BINDING_MISSING`        | 没有配置邮件通道。                                |
+| `INVALID_FROM`           | 发件人非法，或不属于该项目的授权范围。            |
+| `INVALID_TO`             | 收件人列表非法，或超过 50 个收件人。              |
+| `UNVERIFIED_DESTINATION` | 在当前策略下该收件人还需要验证。                  |
+| `MIME_ERROR`             | 邮件内容非法，或超出大小限制。                    |
+| `QUOTA_EXCEEDED`         | 已用满平台或服务商配额。                          |
+| `IDEMPOTENCY_CONFLICT`   | 该键已被用于另一个负载。                          |
+| `PLATFORM_REQUIRED`      | 在 Void 平台之外使用了 `idempotencyKey`；未发送。 |
+| `OUTCOME_UNKNOWN`        | 发送可能已到达服务商；不要盲目重发。              |
+| `UPSTREAM_ERROR`         | 服务商或平台拒绝了请求。                          |
 
 平台默认额度是每个 UTC 月 200 次收件人投递尝试、滚动一分钟内 10 次。失败或不确定的尝试也可能计入这些限制。用 `void email usage` 查看你当前的额度。
 

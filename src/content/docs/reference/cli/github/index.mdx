@@ -28,7 +28,7 @@ void github link
 void github install
 ```
 
-在浏览器中打开 GitHub App 的安装页面。如果你的账户还没有关联 GitHub 身份，`void github install` 会先自动执行关联流程（浏览器授权），再继续。安装完成后，运行 `void github connect` 把仓库与项目关联起来。
+在浏览器中打开 GitHub App 的安装页面。如果你的账户还没有关联 GitHub 身份，`void github install` 会先自动执行关联流程（浏览器授权），再继续。安装完成后，运行 `void github connect` 把存储库与项目关联起来。请在打开页面后 10 分钟内完成安装；如果超过，重新运行 `void github install`。
 
 ## `void github installations`
 
@@ -54,7 +54,7 @@ void github join
 void github connect [project] [options]
 ```
 
-把 GitHub 仓库关联到某个 Void 项目以实现自动部署。此后每次推送到配置的分支，Void 都会自动构建并部署你的项目。
+把 GitHub 存储库关联到某个 Void 项目以实现自动部署。此后每次推送到配置的分支，Void 都会自动构建并部署你的项目。
 
 需要 GitHub 授权时 CLI 会打开浏览器。如果没有可用的 installation，请运行 `void github install`。
 
@@ -64,7 +64,7 @@ void github connect [project] [options]
 | --------------------- | ---------------------------------------------------------------------- |
 | `--project <name>`    | 项目名（位置参数的别名）                                               |
 | `--installation <id>` | GitHub App installation ID（你有多个 installation 时必填）             |
-| `--repo <owner/repo>` | 仓库全名——除非该 installation 恰好只授权一个仓库，否则必填             |
+| `--repo <owner/repo>` | 存储库全名——除非该 installation 恰好只授权一个存储库，否则必填         |
 | `--branch <name>`     | 部署来源分支——**非交互模式下必填**                                     |
 | `--executor <type>`   | 构建执行器：`container`（默认）或 `github_actions`                     |
 | `--workflow <path>`   | 被授权的部署 workflow 文件——默认为 `.github/workflows/void-deploy.yml` |
@@ -73,7 +73,7 @@ void github connect [project] [options]
 
 workflow 必须是 `.github/workflows/` 下的 `.yml` 或 `.yaml` 文件。只有该 workflow 能拿到项目的 OIDC 部署 token。建议使用专门的部署 workflow。
 
-在 CI 中，请提供项目与分支，以及在无法自动选择时的 installation 与仓库。组织级连接需要先在本地浏览器中完成仓库授权。
+在 CI 中，请提供项目与分支，以及在无法自动选择时的 installation 与存储库。组织级连接需要先在本地浏览器中完成存储库授权。
 
 ```sh
 void github connect my-app \
@@ -82,9 +82,9 @@ void github connect my-app \
   --branch main
 ```
 
-你只能关联自己 GitHub 账户有权访问的仓库。
+你只能关联自己 GitHub 账户有权访问的存储库。
 
-一个项目只有一个 GitHub 连接。对已连接的项目再次运行 `void github connect` 会失败。要改连其他仓库，请先运行 `void github disconnect`。
+一个项目只有一个 GitHub 连接。对已连接的项目再次运行 `void github connect` 会失败。要改连其他存储库，请先运行 `void github disconnect`。
 
 ## `void github update`
 
@@ -92,7 +92,7 @@ void github connect my-app \
 void github update [project] [options]
 ```
 
-修改已有连接的分支、执行器或 workflow。要更换仓库，请先断开再重新连接。
+修改已有连接的分支、执行器或 workflow。要更换存储库，请先断开再重新连接。
 
 **选项**
 
@@ -115,7 +115,7 @@ void github update my-app --executor github_actions
 void github status [project]
 ```
 
-显示已关联的仓库、分支、执行器与 workflow。container 构建不使用 workflow 文件。
+显示已关联的存储库、分支、执行器与 workflow。container 构建不使用 workflow 文件。
 
 **选项**
 
@@ -133,7 +133,7 @@ void github status my-app
 void github disconnect [project]
 ```
 
-断开项目与其 GitHub 仓库的关联，停止自动部署。连接移除之前，该项目正在进行的构建会被取消。如果项目本来就没有连接，命令会说明这一点并成功退出。要把项目指向另一个仓库，请先断开，再运行 `void github connect`。
+断开项目与其 GitHub 存储库的关联，停止自动部署。连接移除之前，该项目正在进行的构建会被取消。如果项目本来就没有连接，命令会说明这一点并成功退出。要把项目指向另一个存储库，请先断开，再运行 `void github connect`。
 
 删除任何内容之前会先请求确认。传 `--yes` 跳过确认；在非交互 shell（CI）中 `--yes` 是**必需**的，因为那里无人回答问题。
 
@@ -167,6 +167,8 @@ void build logs [build] [--follow] [--output <file>] [--project <slug>]
 | `--project <slug>`, `-p` | 目标项目。                                                | 已关联 |
 
 运行在 **GitHub Actions** 上的构建把日志留在 GitHub——该命令会打印 Actions run 的 URL 而不是做流式输出。container 构建只保留最后 10000 行日志。
+
+打印到终端的行保留颜色，但其他转义序列（如超链接、标题变更与清屏）会被移除，避免构建输出控制你的终端。`--output` 原样写入这些行。
 
 跟踪模式会等待平台确认最终的日志结尾。如果平台无法确认，请升级平台运行时，或者不加 `--follow` 读取已保留的日志。未完成的最终日志尾巴会在两分钟后报错，重试即可取回。
 

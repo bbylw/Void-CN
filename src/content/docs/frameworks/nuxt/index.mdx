@@ -7,6 +7,18 @@ description: 在 Nuxt 应用里接入 Void，获得资源探测、带类型的�
 
 ## 接入步骤
 
+在已有的 Nuxt 4 应用中，[`void init`](/docs/reference/cli/setup) 会替你完成第 2 到第 4 步。第 3 步中，`@schema` alias 与 Nuxt 4.6.0 的 `externals` 条目会留给你；当应用带有 schema 时，init 会把该 alias 列为下一步。它会编辑标准形态的 Nuxt 配置：`export default defineNuxtConfig({ ... })`，使用 Nuxt 自己的辅助函数，其中 `nitro` 与 `vite` 未设置或为对象，`nitro.preset` 未设置或为 `cloudflare-module`，`nitro.modules` 与 `vite.plugins` 未设置或为数组。
+
+对于其他形态的配置，以及没有配置文件的应用，init 会打印配置供你自行应用。当它无法判断仅凭该配置就能把应用部署到 Cloudflare 时，也会这样做：
+
+- 配置有 `$production` 这类覆盖、层（`extends`、`theme` 或 `layers/` 下的文件夹）、另一个根目录（`rootDir`、`workspaceDir`），或另一个打包器 / 服务端构建工具（`builder`、`server`）。
+- Nuxt 或 nitro 中的 `compatibilityDate` 早于 `2025-07-15`，或不是 `YYYY-MM-DD`、`latest` 这类形式；或 nitro 设置了 `static`、`rootDir` 或 `output`。
+- 脚本给 Nuxt 传入目录、`--cwd`、`--target`、`--preset`、`--extends`、`NITRO_PRESET`、`SERVER_PRESET` 或 `COMPATIBILITY_DATE`；或 `build` 脚本用 `nuxt generate`、`--prerender` 构建静态站点。
+- 应用依赖 `nitro`，或上层目录依赖 `nitro` 而应用本身没有声明 `nitropack`。Nuxt 会以 Nitro 3 构建。
+- Nuxt 版本不是 Nuxt 4，或应用的 Wrangler 不是 Wrangler 4。init 读取 package.json 中的版本号或 caret 区间；对其他区间、`latest` 这类标签或 catalog 条目，会打印对应的步骤。
+
+init 不会求值你的 Nuxt 配置，也不从 `.nuxtrc`、环境文件或 Nuxt 模块加载设置。请确认它们没有覆盖 Cloudflare 接入，并保证应用只获得一次 `voidPlugin()`。
+
 ### 1. 创建新项目
 
 ```bash
@@ -17,8 +29,10 @@ cd my-app
 ### 2. 安装依赖
 
 ```bash
-npm install -D void
+npm install -D void wrangler
 ```
+
+Nuxt 会加载 `wrangler`，为 `nuxt dev` 提供 Cloudflare 绑定。
 
 ### 3. 配置 `nuxt.config.ts`
 
@@ -28,7 +42,7 @@ import { voidPlugin } from 'void';
 
 export default defineNuxtConfig({
   alias: {
-    '@schema': resolve(import.meta.dirname, 'db/schema.ts'),
+    '@schema': resolve(import.meta.dirname, 'db/schema'),
   },
   nitro: {
     preset: 'cloudflare-module',

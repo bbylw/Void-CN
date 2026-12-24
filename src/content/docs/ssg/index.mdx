@@ -5,10 +5,12 @@ description: 在 void.config.ts 中设置 static 输出模式，在构建期预�
 
 在 `void.config.ts` 中设置 `output: "static"`，即可在构建期预渲染所有页面：
 
-```json
-{
-  "output": "static"
-}
+```ts
+import { defineConfig } from 'void/config';
+
+export default defineConfig({
+  output: 'static',
+});
 ```
 
 当 `output` 为 `"static"` 时：

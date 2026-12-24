@@ -30,7 +30,7 @@ void connect --platform void
 
 ### `void account login`
 
-通过该平台当前启用的某种登录方式在浏览器中登录。token 存入操作系统钥匙串，并按平台 origin 隔离。当没有可用钥匙串时，登录会直接失败，而不是把 token 写成明文文件；无界面环境请使用密钥管理服务提供的 `VOID_TOKEN`。
+通过该平台当前启用的某种登录方式在浏览器中登录。token 存入操作系统钥匙串，并按平台 origin 隔离。在打开浏览器之前，登录会先检查钥匙串；没有可用钥匙串时直接失败，而不是把 token 写成明文文件。无界面环境请使用密钥管理服务提供的 `VOID_TOKEN`。
 
 登录前先用 `void connect <url>` 连到平台。如果旧的项目关联里没有平台 URL，请重新连接并运行 `void project link` 再次选择项目。
 
@@ -38,13 +38,25 @@ void connect --platform void
 
 如果你已经在 `void connect` 或交互式 `void init` 流程中完成认证，这一步是可选的。
 
+#### 平台拒绝登录时
+
+如果平台拒绝你的登录或无法完成它，浏览器与终端都会显示原因，命令以错误退出。例如 `This identity is not approved to join the platform.` 表示需要管理员先[为你的账户开通访问权限](/docs/platform/administration/access#给用户开通访问权限)，然后再运行该命令。这适用于所有通过浏览器登录的命令，包括 `void connect` 与 `void deploy`。
+
+如果 CLI 或平台版本较旧，命令可能一直在等待，只有浏览器显示原因。按 Ctrl+C 停止，或者等待五分钟后超时。
+
+#### 钥匙串被锁定或缺失时
+
+需要使用已保存登录的命令（如 `void deploy`、`void account whoami`、`void account login`）在系统钥匙串被锁定或不可用时，会以钥匙串错误停止。它们不会把你当作已登出。旧版 CLI 存在配置文件中的 token 仍然有效。解锁钥匙串后重新运行命令。在无界面环境中，请改设 `VOID_TOKEN` 与 `VOID_API_URL`，跳过已保存的 Void 登录。如果平台在 Cloudflare Access 之后，它的 Access 登录仍从钥匙串读取。
+
+`vite dev` 与 `vite build` 把同样的错误作为警告打印，并当作已登出继续。`void init` 给出警告后在未关联项目的情况下结束；钥匙串可用后运行 `void project link`。未关联项目中的数据库命令不读取钥匙串；已关联项目中的 `void db status` 会给出警告，并只显示本地状态。
+
 ### `void account link [connection-id]`
 
 把另一种启用的登录方式关联到你当前的账户。如果会话不够新鲜需要重新登录，完成额外提供方的浏览器登录，并确认页面上显示的身份。不带 connection ID 时交互式选择一种启用的方式。可选的 dashboard 在 **Account** 中提供同样的流程。
 
 ### `void account logout`
 
-移除已保存的凭据。
+结束你在平台上的会话，然后从本机删除已保存的 token。如果平台无法访问，登出仍会删除 token，并警告平台在 token 过期之前可能仍然接受它。没有已保存的 token 时，会提示你尚未登录。带上 `--everywhere` 时，它会先结束你在该平台上的全部会话：其他浏览器、CLI 登录与已连接应用。项目部署 token 仍然有效。可选的 dashboard 在 **Account** 下有相同的「Sign out everywhere」操作。如果钥匙串被锁定或不可用，登出仍会删除旧版 CLI 存在配置文件中的 token，然后因钥匙串无法检查而以钥匙串错误停止。解锁钥匙串后重新运行。
 
 ### `void account whoami`
 
@@ -52,18 +64,22 @@ void connect --platform void
 
 ### `void account token`
 
-把人工登录用的 auth token 复制到系统剪贴板。它用于交互式排障，并且仍然遵循登录方式的吊销规则。不要把它和 Cloudflare Access 的 service token 混用在 CI 里；机器侧的 Access 凭据无法把人工 Void token 变成自动化身份。请改用 `void project token create` 创建项目范围的凭据。
+把人工登录用的 auth token 复制到系统剪贴板：macOS 上用 `pbcopy`，Windows 上用 `clip`，Linux 上用 `xclip` 或 `wl-copy`。缺少这些工具时，它会警告 token 未被复制。它用于交互式排障，并且仍然遵循登录方式的吊销规则。不要把它和 Cloudflare Access 的 service token 混用在 CI 里；机器侧的 Access 凭据无法把人工 Void token 变成自动化身份。请改用 `void project token create` 创建项目范围的凭据。
 
 ## Cloudflare 认证
 
-用 Void 提供的 Cloudflare 命令登录并管理凭据，无需另外安装 Cloudflare CLI。浏览器凭据经过加密，由系统钥匙串保护。
+用 Void 提供的 Cloudflare 命令登录并管理凭据，无需另外安装 Cloudflare CLI。浏览器凭据经过加密，由系统钥匙串保护。Void 把它们存在与 `cf` CLI 相同的位置，因此用任一方式登录都会同时登录两者，`cf` profile 在 Void 中同样有效。设置 `CLOUDFLARE_AUTH_USE_KEYRING=false` 可改为保存在明文文件中。
 
 - `void cloudflare login` — 通过浏览器登录，或切换 Cloudflare 用户。
-- `void cloudflare status` — 显示你的身份、凭据来源、可访问的账户与部署所用账户。
-- `void cloudflare logout` — 移除本地浏览器会话。
+- `void cloudflare status` — 显示你的身份、凭据来源、`cf` profile、可访问的账户与部署所用账户。
+- `void cloudflare logout` — 登出本地浏览器会话。
 
 交互式的 `void connect --platform cloudflare`、`void init` 与 `void deploy --platform cloudflare` 会在必要时机调用同一套登录流程。非交互式 CI 必须设置 `CLOUDFLARE_API_TOKEN`。
 
 登录改变的是浏览器会话，而不是项目配置里的 `account_id`。切换用户后请查看 `void cloudflare status`；如果新用户无法访问被固定的账户，请先单独解决项目目标再部署。
 
-环境中的 API token 或全局 API key 键对优先于浏览器凭据。显式浏览器登录会打印这些覆盖项的名称并停止；请先在该 shell 中移除它们再登录。`status` 会报告当前生效的凭据来源，`logout` 会在环境凭据仍然生效时给出警告。显式浏览器登录需要交互式终端；部署时的自动检查仍会复用有效会话。
+当项目目录绑定了某个 `cf` profile，或设置了 `CLOUDFLARE_AUTH_PROFILE` 时，`void cloudflare login` 与 `logout` 作用于该 profile 而非默认 profile，部署也使用同一个 profile。登出会吊销并删除该 profile 保存的登录，但保留目录与 profile 的绑定，因此下次登录仍进入它。请在项目目录中运行这些命令；`void cloudflare status` 显示当前使用的 profile。
+
+环境中的全局 API key 对或 API token 优先于浏览器凭据；两者都设置时，key 对胜出。显式浏览器登录会打印这些覆盖项的名称并停止；请先在该 shell 中移除它们再登录。`status` 会报告当前生效的凭据来源，`logout` 会在环境凭据仍然生效时给出警告。显式浏览器登录需要交互式终端；部署时的自动检查仍会复用有效会话。
+
+Void 按 `cf` CLI 的方式发送 Cloudflare API 请求，使用相同的 `User-Agent` 与请求头。在需要附加头的网关或代理之后，把 `CLOUDFLARE_API_HEADERS` 设置为一个由头名与字符串值组成的 JSON 对象，例如 `{"CF-Access-Client-Id":"…","CF-Access-Client-Secret":"…"}`。Void 会把它们附加到每一个 Cloudflare API 请求；如果值不是有效的 JSON 对象，或它设置了请求自有的头（如 `Content-Type` 或 `Host`），会以错误停止。`void logs` tail 流不接收这些头：它的 URL 自身完成鉴权。`HTTPS_PROXY` 与 `HTTP_PROXY` 作用于登录、token 刷新、status 与部署。

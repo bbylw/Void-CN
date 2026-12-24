@@ -3,14 +3,13 @@ title: 定时任务
 description: 把定时任务放在 crons/ 中。每个文件声明一个 cron 表达式与一个处理器，部署时 Void 会配置好调度。
 ---
 
-import Callout from '@/components/docs/Callout.astro';
-
 ## 任务文件
 
 来记录一个每小时一次的心跳。把任务放进 `crons/`，部署时 Void 会注册它的调度。
 
 ```ts title="crons/hourly-heartbeat.ts"
 import { defineScheduled } from 'void';
+
 import { kv } from 'void/kv';
 
 export const cron = '0 * * * *';
@@ -36,6 +35,23 @@ export const cron = ['0 * * * *', '30 * * * *'];
 
 共享同一个 cron 表达式的任务每次只运行一次。Void 会等待所有匹配的任务完成，并报告任何失败。以 `_` 开头的文件与目录会被忽略。
 
+每次运行都是一个[请求](/docs/request-state)：请求 locals 在每次运行时都是全新的。
+
+## 日志与计时
+
+[全局中间件](/docs/server-routing#全局中间件)不会为任务运行。请把日志、计时或追踪放进处理器：
+
+```ts
+// crons/hourly-heartbeat.ts
+export default defineScheduled(async (controller) => {
+  const start = Date.now();
+  await kv.put('jobs:last-heartbeat', controller.scheduledTime);
+  console.log(`${controller.cron} took ${Date.now() - start} ms`);
+});
+```
+
+在 Void 平台上，用旧版 Void 部署的应用会在每个任务之前运行其中间件，直到你重新部署。如果该中间件发生重定向，任务不会运行，平台会把这次运行记录为失败。
+
 ## 本地开发
 
 不想等下一个整点就跑一次心跳，请启动开发服务器，复制它打印的 `curl` 命令。该命令包含端口与触发令牌。本地调度只在你手动触发时运行，原生 Void 应用与受支持的框架都是如此。
@@ -51,6 +67,6 @@ curl -X POST http://localhost:5173/__void/scheduled \
 
 ## 部署行为
 
-要在直连 Cloudflare 的部署上手动触发框架任务，请设置 `CRON_SECRET`，并在向 `/__void/scheduled` 发送 POST 时把它的值放进 `x-void-internal` 请求头。
+要在直连 Cloudflare 的部署上手动触发框架任务，请设置 `CRON_SECRET`，并在向 `/__void/scheduled` 发送 POST 时把它的值放进 `x-void-internal` 请求头。Void 会检查该请求头，并在你的框架看到请求之前将其删除。
 
-在 Void 平台上，每个项目最多可以使用 100 个不同的 cron 表达式与 1,000 个调度（每个任务导出一个表达式计为一个调度）。共享同一表达式的任务在表达式上限中只计一次。部署到你自己的 Cloudflare 账户时，则遵循 Cloudflare 的 Cron Trigger 限制。
+在 Void 平台上，每个项目最多可以使用 100 个不同的 cron 表达式与 1,000 个调度（每个任务导出一个表达式计为一个调度）。共享同一表达式的任务在表达式上限中只计一次。每次运行像请求一样受套餐的 CPU 与子请求限额约束。任务派发后 Void 不会重试。同一个调度运行仍可能到达不止一次，因此请让处理器具备幂等性。部署到你自己的 Cloudflare 账户时，则遵循 Cloudflare 的 Cron Trigger 限制。

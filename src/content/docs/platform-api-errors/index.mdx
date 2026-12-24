@@ -1,0 +1,178 @@
+---
+title: 平台 API 错误
+description: Void 平台 API 响应统一使用的错误结构，以及脚本与 CI 可据以判断的错误码。
+---
+
+Void 平台 API 路由拒绝请求时，响应体会以稳定的错误码指明失败原因，并用一句话解释：
+
+```json
+{
+  "error": "project_slug_taken",
+  "message": "This project slug is already taken. Choose another slug."
+}
+```
+
+- `error` 是 snake_case 错误码。它在各平台版本之间保持不变，可以据此分支判断。
+- `message` 面向人撰写。原样展示即可，不要据此匹配：其措辞可能变化。
+
+部分错误会附加自身字段，例如 `deployment_in_progress` 上的 `deployment`。下表逐一列出。
+
+有两类失败不使用这种结构：
+
+- 平台没有对应路由的路径或方法，例如 `POST /capabilities`，返回纯文本 `404 Not Found`。没有 JSON 体的 404 表示该路由在本平台不存在，例如平台版本早于你调用的功能。带 JSON 体的 404 是真正的未命中，例如 `project_not_found`。
+- `GET /health` 在检查失败时返回 `503` 与 `{ "status": "unhealthy" }`，结构与成功响应 `{ "status": "ok" }` 相同。
+
+`void` CLI 会自行读取这些错误码；只有直接调用 API（例如在 CI 脚本中）或读取 `--json` 输出时才需要它们。[CLI 参考](/docs/reference/cli) 介绍了各命令的输出。
+
+```ts
+const response = await fetch(`${platformUrl}/projects`, {
+  method: 'POST',
+  headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+  body: JSON.stringify({ slug: 'my-app' }),
+});
+if (!response.ok) {
+  // 平台没有的路由返回纯文本，而不是 JSON。
+  const body = (await response.json().catch(() => null)) as {
+    error: string;
+    message: string;
+  } | null;
+  if (body?.error === 'project_slug_taken') {
+    // 换一个 slug 后重试。
+  }
+  throw new Error(body?.message ?? `HTTP ${response.status}`);
+}
+```
+
+## 稍后重试
+
+这些失败会自行恢复。等待后重新发送同一请求。
+
+| 错误码                           | 状态码 | 触发时机                               | 附加字段                                           |
+| -------------------------------- | ------ | -------------------------------------- | -------------------------------------------------- |
+| `platform_busy`                  | 503    | 平台当前已用完 Cloudflare 读取配额     | `retryAfterSeconds`，同时通过 `Retry-After` 头发送 |
+| `platform_disabled`              | 503    | 管理员暂停了平台，或平台正在升级中     | 升级或修复运行期间为 `reason: 'maintenance'`       |
+| `deployment_in_progress`         | 409    | 项目的另一次部署或回滚正在运行         | `deployment`，正在运行的部署 ID                    |
+| `deployment_canceling`           | 409    | 上一次部署仍在取消中                   | `deployment`                                       |
+| `branch_head_check_failed`       | 503    | GitHub 未确认托管构建的分支头部        |                                                    |
+| `concurrent_build_limit_reached` | 429    | 平台已在运行其能承载的最大数量托管构建 |                                                    |
+
+## 登录与凭据
+
+| 错误码                           | 状态码 | 触发时机                                             |
+| -------------------------------- | ------ | ---------------------------------------------------- |
+| `unauthorized`                   | 401    | 请求缺少 `Authorization: Bearer` 头                  |
+| `invalid_token`                  | 401    | 令牌格式错误、已过期，或由已结束的登录签发。重新登录 |
+| `session_revoked`                | 401    | 令牌背后的登录已被撤销。重新登录                     |
+| `account_suspended`              | 403    | 账户已被暂停。平台管理员可恢复                       |
+| `deploy_credential_revoked`      | 401    | 项目凭据已过期或被撤销。请项目所有者重新签发         |
+| `preview_authorization_required` | 403    | 私有预览项目只能通过预览授权才能修改                 |
+| `project_credential_not_found`   | 404    | 项目没有该 ID 的有效凭据                             |
+
+## 访问权限
+
+| 错误码                            | 状态码 | 触发时机                                                                    |
+| --------------------------------- | ------ | --------------------------------------------------------------------------- |
+| `project_not_found`               | 404    | 项目不存在，或你无权查看                                                    |
+| `forbidden`                       | 403    | 你在项目中的角色不允许此操作。`message` 会说明所需角色                      |
+| `project_owner_suspended`         | 403    | 项目所有者已被暂停                                                          |
+| `platform_administrator_required` | 403    | 仅平台管理员可执行此操作                                                    |
+| `capability_unavailable`          | 501    | 平台未启用此功能。`capability` 指明功能，例如 `customDomains` 或 `flagship` |
+| `cli_outdated`                    | 426    | CLI 版本低于平台支持范围。`minVersion` 是平台接受的最低版本                 |
+
+## 项目
+
+| 错误码                          | 状态码     | 触发时机                                    |
+| ------------------------------- | ---------- | ------------------------------------------- |
+| `invalid_project_slug`          | 400        | slug 为空、过长、使用了其他字符，或为保留名 |
+| `project_slug_too_short`        | 403        | 项目套餐不允许使用五个及以下字符的 slug     |
+| `project_slug_taken`            | 409        | 另一个项目已使用该 slug                     |
+| `project_slug_held`             | 409        | 该 slug 属于已删除项目，为其所有者保留中    |
+| `project_limit_reached`         | 403        | 已达到套餐的项目数量上限                    |
+| `project_deleting`              | 409 或 410 | 项目正在删除中                              |
+| `project_operation_in_progress` | 409        | 删除正在等待正在运行的操作完成              |
+
+## 部署与回滚
+
+| 错误码                   | 状态码 | 触发时机                                                               |
+| ------------------------ | ------ | ---------------------------------------------------------------------- |
+| `worker_modules_missing` | 409    | 部分上传的 Worker 模块已过期。`missing` 列出这些模块；重新上传后再部署 |
+| `deploy_build_inactive`  | 403    | 此部署令牌背后的构建已完成或已取消。开始一次新构建                     |
+| `destructive_rollback`   | 400    | 回滚将撤销迁移。`destructiveMigrations` 列出这些迁移；确认后仍可回滚   |
+| `deployment_not_found`   | 404    | 该部署不属于此项目                                                     |
+
+## 密钥与特性开关
+
+| 错误码                      | 状态码 | 触发时机                                                             |
+| --------------------------- | ------ | -------------------------------------------------------------------- |
+| `invalid_secret_name`       | 400    | 名称不是合法的环境变量名                                             |
+| `reserved_binding_name`     | 400    | 该名称已被项目的某个绑定使用                                         |
+| `secret_value_too_large`    | 400    | 值超过 128 KiB                                                       |
+| `secret_propagation_failed` | 502    | 密钥已保存，但正在运行的部署未读取到。`liveUpdated` 指明哪一项已更新 |
+| `flags_not_deployed`        | 404    | 项目的部署还没有任何特性开关                                         |
+
+## 自定义域名
+
+| 错误码                 | 状态码 | 触发时机                           |
+| ---------------------- | ------ | ---------------------------------- |
+| `invalid_hostname`     | 400    | 主机名格式错误，或是平台域名的子域 |
+| `hostname_in_use`      | 409    | 另一个项目已使用该主机名           |
+| `domain_limit_reached` | 409    | 受保护项目已达到自定义域名上限     |
+| `domain_not_found`     | 404    | 该域名未附加到此项目               |
+
+## 团队
+
+| 错误码                           | 状态码 | 触发时机                     |
+| -------------------------------- | ------ | ---------------------------- |
+| `registered_user_not_found`      | 404    | 没有平台用户使用该邮箱地址   |
+| `project_member_exists`          | 409    | 该用户已是成员               |
+| `project_member_not_found`       | 404    | 该用户不是成员               |
+| `project_owner_not_member`       | 409    | 无法邀请所有者，或修改其角色 |
+| `project_owner_cannot_leave`     | 409    | 所有者不能离开自己的项目     |
+| `too_many_pending_invitations`   | 409    | 项目有待处理邀请过多         |
+| `project_invitation_not_found`   | 404    | 邀请不存在                   |
+| `project_invitation_expired`     | 409    | 邀请已过期。重新申请         |
+| `project_invitation_not_pending` | 409    | 邀请已被接受、拒绝或撤销     |
+
+## GitHub
+
+| 错误码                           | 状态码 | 触发时机                                       |
+| -------------------------------- | ------ | ---------------------------------------------- |
+| `github_identity_required`       | 403    | 先用 `void github link` 绑定 GitHub 账户       |
+| `github_already_linked`          | 409    | 你的账户已有 GitHub 身份                       |
+| `github_identity_conflict`       | 409    | 该 GitHub 身份已绑定到另一个平台用户           |
+| `installation_not_found`         | 404    | 平台不认识该 GitHub App 安装                   |
+| `installation_inactive`          | 409    | 安装已被暂停或移除。重新安装 GitHub App        |
+| `repository_not_accessible`      | 400    | 安装看不到该代码库                             |
+| `project_already_connected`      | 409    | 项目已连接到代码库                             |
+| `github_connection_not_found`    | 404    | 项目未连接到代码库                             |
+| `connect_authorization_required` | 403    | 连接需要交互式登录                             |
+| `invalid_connect_grant`          | 403    | 连接授权已过期。重新运行 `void github connect` |
+
+## 安全审计
+
+| 错误码                                        | 状态码 | 触发时机                                            |
+| --------------------------------------------- | ------ | --------------------------------------------------- |
+| `security_model_not_allowed`                  | 422    | 平台不允许该模型                                    |
+| `provider_notice_not_accepted`                | 422    | 运行审计前需接受模型提供方的声明                    |
+| `no_public_request`                           | 409    | 项目没有公开申请                                    |
+| `public_request_closed`                       | 409    | 有人保护了项目，或申请已先结束                      |
+| `security_public_request_has_urgent_findings` | 409    | 未关闭的紧急发现会阻止绕过。`blockers` 列出这些发现 |
+
+## 访问统计
+
+| 错误码                  | 状态码 | 触发时机                           |
+| ----------------------- | ------ | ---------------------------------- |
+| `analytics_unavailable` | 503    | Cloudflare Analytics Engine 未响应 |
+| `invalid_host`          | 400    | `host` 过滤条件不是合法主机名      |
+
+## 其他错误码
+
+其他失败也都有错误码，例如 `invalid_json`、`invalid_request` 或 `internal_error`。它们意味着请求或平台需要修复，而不是脚本换一种动作，因此 `message` 才是有用的部分。
+
+## 旧版平台
+
+1.19 之前发布的平台，多数失败会在 `error` 中放一句话（例如 `project not found`），有时还会省略 `message`。当前 CLI 能识别其所处理的句子，因此仍可与这些平台配合。调用旧版平台的脚本应在缺少 `message` 时回退使用 `error`。
+
+平台读取 `X-Void-CLI-Version`，并向旧版 CLI 返回它们所处理的句子。发送 1.19 或更高版本的客户端会收到错误码。
+
+未携带该请求头的请求也会收到错误码，但有两个面向省略版本号的旧版 CLI 的例外：HTTP 503 时，平台发现流程可能返回 `Platform disabled`，以便 `void platform status` 识别暂停的流量；运维部署日志可能返回 `platform busy`，以便 `--follow` 等待并重试。

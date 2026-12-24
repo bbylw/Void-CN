@@ -3,19 +3,18 @@ title: Node.js、Bun 与 Deno
 description: 为 Node.js、Bun 或 Deno 构建 Void 服务端，并运行在你自己的机器、容器或其他宿主上。
 ---
 
-在 `void.config.ts` 里设置 `target`，即可为 Node.js、Bun 或 Deno 构建。产出的服务端可以运行在你自己的机器、容器或托管服务商那里。
-
-```json
-{ "target": "node" }
-```
+为 Node.js、Bun 或 Deno 构建 Void 应用，运行在你自己的机器、容器或托管服务商那里。
 
 ## 上手
 
 ### 1. 配置 target
 
-```json
-// void.config.ts
-{ "target": "node" }
+在 `void.config.ts` 中把 `target` 设为 `node`、`bun` 或 `deno`，与服务端运行时匹配。
+
+```ts
+import { defineConfig } from 'void/config';
+
+export default defineConfig({ target: 'node' });
 ```
 
 ### 2. 安装服务端依赖（仅 Node.js）
@@ -119,6 +118,7 @@ Void 会把依赖 `void` 的包打进 `dist/ssr`。如果这些包中有某个�
 | `void/auth`    | Void 托管的 Better Auth |
 | `void/ai`      | Workers AI              |
 | `void/sandbox` | Cloudflare Sandboxes    |
+| `void/flags`   | Cloudflare 特性开关     |
 | `void/env`     | 带类型的环境变量 schema |
 
 需要数据库或存储时，请使用外部服务商，并通过标准 Node.js 库连接。

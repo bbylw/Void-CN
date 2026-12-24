@@ -43,6 +43,8 @@ export default defineConfig({
 
 TypeScript 会提供编辑器补全与检查，Void 在运行时还会再次校验配置（包括运行时计算出的值）。`void.config.ts` 内部只支持相对导入与包名，不支持 `@/lib/theme` 这类 TypeScript 路径别名。
 
+每条命令都会先计算一次 `void.config.ts`，之后仅当配置本身、它以相对路径导入或 `require()` 的文件发生变化时才重新计算。dev server 每次重启（例如你编辑 `.env` 之后）也会重新计算。配置如果自行读取 `.env` 或其他文件（例如用 `parseEnv` 或 Vite 的 `loadEnv`），会在那时取到变化。Vite 与 Void 都不会把 `.env` 加载进 `process.env`，因此 `process.env` 保留 dev server 启动时的值。可以在那里读取环境变量，但不要赋值：赋值只在每次计算时执行一次，不会在 Void 每次读取配置时重复执行。导入包内部的改动要到下一次运行命令时才生效。
+
 下面的 JSON 片段展示的是可以放进 `defineConfig({ ... })` 的单个字段。
 
 ## sourceDir
@@ -69,6 +71,27 @@ TypeScript 会提供编辑器补全与检查，Void 在运行时还会再次校�
 
 见[在你自己的 Cloudflare 账户上使用 AI](/docs/integrations/cloudflare)。
 
+## apps
+
+本应用通过 `void/apps` 的 `callApp()` 调用的其他应用。每个键都是你传给 `callApp()` 的名称。`project` 是 Void 平台上的项目 slug，或是 [原生 Cloudflare](/docs/deployment) 上另一个 Worker 的名称。
+
+```ts
+// dashboard/void.config.ts
+import { defineConfig } from 'void/config';
+
+export default defineConfig({
+  apps: { inbox: { project: process.env.INBOX_PROJECT } },
+});
+```
+
+| 字段      | 类型                  | 说明                                                  |
+| --------- | --------------------- | ----------------------------------------------------- |
+| `project` | `string \| undefined` | 项目 slug：小写字母、数字与 `-`。不设置则不指定目标。 |
+
+`project` 未设置时（例如 `INBOX_PROJECT` 未设置），应用仍能构建，`callApp('inbox', ...)` 会抛出代码为 `not_configured` 的 `AppCallError`。名称以字母开头，只能包含字母、数字、`_` 与 `-`。仅大小写不同、或 `-` 与 `_` 不同的两个名称视为错误。`void prepare` 与 dev server 会根据这些键生成 `AppName` 类型，因此 `callApp()` 会拒绝未声明的名称。`apps` 与 `callers` 只在 Void 应用中可用：部署设置了其中任一者的框架应用（如 Astro、TanStack Start 或 SvelteKit）会失败。
+
+两侧用法、开发与测试场景见[调用另一个应用](/docs/calling-another-app)。
+
 ## auth
 
 较高级的 Better Auth 配置。
@@ -83,7 +106,7 @@ TypeScript 会提供编辑器补全与检查，Void 在运行时还会再次校�
 }
 ```
 
-如果省略 `auth`，但通过导入启用了认证，Void 只启用邮箱/密码。需要提供方专属选项、scopes、插件或自定义 OAuth 流程时，请在根目录用 `auth.ts` 配合 `defineAuth(...)`。
+如果省略 `auth`，但通过导入启用了认证，Void 只启用邮箱/密码。需要提供方专属选项、scopes、插件或自定义 OAuth 流程时，请在根目录用 `auth.ts` 配合 `defineAuth(...)`。在 Void 平台上，未设置 `auth` 也没有 `auth.ts` 的受保护项目，会通过 Cloudflare Access 让访客登录，见[Void 平台登录](/docs/auth)。设置 `auth.providers` 则保留应用自己的登录方式。要让访客通过 Access 登录，请在 `auth.ts` 中添加 [`cloudflareAccess()`](/docs/auth)。
 
 `auth.providers` 支持的取值：
 
@@ -123,6 +146,37 @@ TypeScript 会提供编辑器补全与检查，Void 在运行时还会再次校�
 - `vk`
 - `zoom`
 
+## callers
+
+允许调用本应用的项目，以及路由文件用来指代它们的名称。每个取值是 Void 平台上的项目 slug，或是原生 Cloudflare 上调用方 Worker 的名称。
+
+```ts
+// inbox/void.config.ts
+import { defineConfig } from 'void/config';
+
+export default defineConfig({
+  callers: { dashboard: 'dashboard-prod' },
+});
+```
+
+路由文件在 `allowApps` 中列出调用方名称即可接受来自它的调用，覆盖该文件导出的所有方法：
+
+```ts
+// inbox/routes/api/notifications.ts
+import { defineHandler } from 'void';
+import type { AllowApps } from 'void';
+
+export const allowApps: AllowApps = ['dashboard'];
+
+export const GET = defineHandler((c) => c.json({ unread: 3 }));
+```
+
+没有 `callers`，或路由文件没有 `allowApps` 时，应用不接受来自其他应用的调用。调用在任何中间件或处理器运行之前，先按应用自身路由为路径和方法匹配的路由文件进行校验，因此 `routes/api/items/[id].ts` 这类动态路由中的 `allowApps` 不会开放它旁边的静态路由（如 `routes/api/items/archived.ts`）。`allowApps` 必须是在路由文件中用 `export const` 声明的字符串字面量数组，Void 在构建时读取。它作用于 `routes/` 下的路由文件，不适用于页面。
+
+要撤销某个项目，把它从 `callers` 中移除并部署。仍在路由文件中列出它的文件无需改动：构建会忽略不在 `callers` 中的名称，并对每个列出该名称的文件给出提示。用 `AllowApps` 标注 `allowApps` 后，这类名称也会成为类型错误，因为 `void prepare` 与 dev server 会从 `callers` 的键生成 `CallerName`。取值留空时（例如变量未设置时的 `process.env.DASHBOARD_PROJECT`）不授予任何权限，构建把该名称视为已删除。两个名称不能指向同一个项目。
+
+调用时路由收到什么、本地账户的 `appCallUsers` 见[调用另一个应用](/docs/calling-another-app)。
+
 ## database
 
 数据库后端。省略时为 D1/SQLite（默认）。通过 Hyperdrive 使用外部数据库时设为 `"pg"` 或 `"mysql"`。
@@ -150,7 +204,7 @@ TypeScript 会提供编辑器补全与检查，Void 在运行时还会再次校�
 | `dialect`         | `"sqlite"`（默认）、`"pg"`、`"mysql"` | 数据库后端。`"sqlite"` 即 D1                                                                                                                                  |
 | `casing`          | `"snake_case"`、`"camelCase"`         | [Drizzle 命名风格](https://orm.drizzle.team/docs/sql-schema-declaration#camel-and-snake-casing)，作用于 `void/db` 查询与 `void db` 命令。省略时以键名作为列名 |
 | `readReplication` | `boolean`（可选）                     | 仅 D1。部署时开启（`true`）或关闭（`false`）[读复制](/docs/database/d1)。省略则保留现有设置，新数据库默认关闭                                                 |
-| `authDateType`    | `"timestamp"`、`"datetime"`           | 仅 MySQL。为生成的 [auth 日期列](/docs/database/mysql)使用的类型。省略时使用 `TIMESTAMP(3)`。新的 MySQL starter 会设为 `"datetime"`。                           |
+| `authDateType`    | `"timestamp"`、`"datetime"`           | 仅 MySQL。为生成的 [auth 日期列](/docs/database/mysql)使用的类型。省略时使用 `TIMESTAMP(3)`。新的 MySQL starter 会设为 `"datetime"`。                         |
 
 使用外部数据库时：
 
@@ -185,8 +239,8 @@ pages 模式下站点级的 HTML `<head>` 默认值。用于设置标题模板�
 
 | 字段            | 类型                     | 说明                                                      |
 | --------------- | ------------------------ | --------------------------------------------------------- |
-| `title`         | `string`                 | 默认页面标题（被页面 `head()` 覆盖）                      |
-| `titleTemplate` | `string`                 | 在 `%s` 处包裹标题。页面或中间件的模板会替换它            |
+| `title`         | `string`                 | 默认页面标题，页面未设置标题时原样使用                    |
+| `titleTemplate` | `string`                 | 在 `%s` 处包裹页面标题。页面或中间件的模板会替换它        |
 | `meta`          | `Array<object>`          | 默认 `<meta>` 标签（按 `name`/`property` 去重，页面优先） |
 | `link`          | `Array<object>`          | 默认 `<link>` 标签（顺序拼接：配置、中间件、页面）        |
 | `script`        | `Array<object>`          | 默认 `<script>` 标签（顺序拼接：配置、中间件、页面）      |
@@ -208,6 +262,55 @@ pages 模式下站点级的 HTML `<head>` 默认值。用于设置标题模板�
 ```
 
 完整的合并行为、`HeadDescriptor` 结构与逐页用法见 [Head 管理](/docs/pages-routing/head)。
+
+## csp
+
+Void 渲染的每个页面使用的 Content Security Policy。`true` 发送下面的默认策略；对象用于调整。省略或 `false`（默认）时不发送策略、不生成 nonce，也不提供上报端点。
+
+```ts
+csp?: boolean | CspConfig;
+
+type CspConfig = {
+  /** CSP 指令，使用 Hono 的 camelCase 形态。你列出的每条指令都会替换 Void 的基准指令；`undefined` 保留基准值。 */
+  directives?: CspDirectives;
+  /** 以 Content-Security-Policy-Report-Only 发送策略。默认 false。 */
+  reportOnly?: boolean;
+  /** 浏览器上报地址：true = '/_void/csp-report'（默认），一个路径或 URL，或 false 表示不上报。 */
+  report?: boolean | string;
+};
+```
+
+| 指令              | 默认来源                                  |
+| ----------------- | ----------------------------------------- |
+| `default-src`     | `'self'`                                  |
+| `script-src`      | `'self' 'nonce-…' 'strict-dynamic'`       |
+| `style-src`       | `'self' 'nonce-…'`                        |
+| `style-src-attr`  | `'unsafe-inline'`                         |
+| `img-src`         | `'self' data: blob:`                      |
+| `font-src`        | `'self'`                                  |
+| `connect-src`     | `'self'`                                  |
+| `object-src`      | `'none'`                                  |
+| `base-uri`        | `'none'`                                  |
+| `frame-ancestors` | `'self'`                                  |
+| `report-uri`      | `/_void/csp-report`，除非 `report: false` |
+
+Void 会把请求的 nonce 加到 `script-src` 与 `style-src`；应用有 Markdown 页面时，把 Markdown 复制按钮的哈希加到 `script-src`；`void dev` 下还会加入 dev server 的来源。含空白字符、`;` 或 `,` 的来源、`'nonce-…'` 来源，或 Hono 的 `NONCE` 都会让构建失败。
+
+```ts
+// void.config.ts
+import { defineConfig } from 'void/config';
+
+export default defineConfig({
+  csp: {
+    directives: {
+      imgSrc: ["'self'", 'data:', 'blob:', 'https://avatars.githubusercontent.com'],
+    },
+    reportOnly: true,
+  },
+});
+```
+
+上报、按请求调整与 `useNonce()` 见 [Content Security Policy](/docs/pages-routing/content-security-policy)。
 
 ## output
 
@@ -295,7 +398,7 @@ Sandbox 需要 [Workers Paid](https://dash.cloudflare.com/?to=/:account/workers/
 | `"bun"`        | Bun，使用 `Bun.serve()`                      |
 | `"deno"`       | Deno，使用 `Deno.serve()`                    |
 
-非 Cloudflare 目标会禁用 CF 绑定导入（`void/db`、`void/kv`、`void/auth`、`void/storage`、`void/ai`、`void/sandbox`、`void/env`）。在非 CF 目标下导入其中任何一个都会产生编译期错误。基于文件的路由、中间件与 `void/client` 都照常工作。
+非 Cloudflare 目标会禁用 CF 绑定导入（`void/db`、`void/kv`、`void/auth`、`void/storage`、`void/ai`、`void/sandbox`、`void/flags`、`void/env`）。在非 CF 目标下导入其中任何一个都会产生编译期错误。基于文件的路由、中间件与 `void/client` 都照常工作。
 
 WebSocket 路由文件（`*.ws.ts`）需要 Cloudflare。浏览器客户端可以在任何服务端目标上使用 `void/ws` 的 `connect()`。
 
@@ -367,7 +470,26 @@ cloudflare: {
 },
 ```
 
+要[保留已有的 Worker 入口点](/docs/integrations/cloudflare)，把 `cloudflare.main` 设为你的模块路径。检测到的框架或 Void 后端优先。
+
+在直连 Cloudflare 的分阶段部署中，[`cloudflare.durable_objects.code_update_strategy`](/docs/durable-state) 控制活动对象何时切换到新代码。deferred 模式下，`max_delay` 接受 0 到 86400 秒，精度到毫秒。Void 在[原子部署](/docs/durable-state)时跳过这个设置。
+
+直连 Cloudflare 部署时，[`void/flags`](/docs/flags#直连部署到-cloudflare) 从 `cloudflare.flagship` 读取其 Flagship 应用，形如 `flagship: [{ binding: 'FLAGS', app_id: 'your-app-id' }]`。绑定名用 `FLAGS`，并使用一个已存在的应用，因为 Void 不会创建应用。`void deploy` 会检查该应用，`void flags set` 向它写入。Void 平台提供自己的应用，并拒绝这个键。要同时部署到两种目标，[仅为直连部署设置该键](/docs/cloudflare-platform-support#同时部署到两种目标)。
+
 Void 会为它的工具链写出一份生成的 Cloudflare 配置，并把已开通的资源 ID 与只追加的迁移历史记录在 `void.lock.json`。锁文件变化时请提交它。根目录的 `wrangler.jsonc` 与 `wrangler.json` 会在 `void init` 或 `void deploy` 时被迁移；Void 会把备份副本保存在 `.void/config-migration/`。
+
+对于使用 Void 路由的应用、静态部署与 Void 平台，Void 会自行设置 `assets.run_worker_first`，因此 `void.config.ts` 只能为 `--platform cloudflare` 上的框架应用设置它。见[静态资源](/docs/edge/static-assets#导航与中间件)。
+
+Void 平台只支持其中一部分键。[Void 平台上的 Cloudflare 键](/docs/cloudflare-platform-support)列出了每个键的状态。当应用设置了平台无法支持的键时，`void deploy` 会在构建之前停下并指出该键：
+
+- 应用使用 D1、KV 或 R2 时，平台把各资源分别绑定为 `DB`、`KV` 或 `STORAGE`，或使用 [`inference.bindings`](#inferencebindings) 中的名称。PostgreSQL 与 MySQL 应用使用 `HYPERDRIVE`。`d1_databases`、`kv_namespaces`、`r2_buckets` 或 `hyperdrive` 中的其他绑定名会停止部署。
+- `browser` 与 `images` 在平台启用时分别绑定平台的 [Browser Run](/docs/image-generation) 与 [Images](/docs/images) 代理。
+- [`analytics_engine_datasets`](/docs/analytics-engine) 与 [`media`](/docs/video) 在平台启用时可用。每个项目有自己的数据集。
+- [`void/ai`](/docs/ai) 与命名的 [`ai` 绑定](/docs/ai#直接调用绑定) 都通过平台代理访问 Workers AI。
+- `vars` 与 [`worker.vars`](#worker) 合并，`limits.cpu_ms` 的作用类似 `worker.limits.cpu_ms`。`limits.subrequests`、Smart Placement（`placement`）与 `version_metadata` 在平台套餐限额内按原样生效。平台自己提供资源，因此跳过 `assets`，并拒绝 `assets.run_worker_first`。
+- 平台提供 `durable-objects/` 中定义的 Durable Objects、WebSocket 路由、live 更新与沙箱，连同它们的迁移和沙箱容器。其他 `durable_objects` 绑定与 `containers` 会停止部署。
+
+`mtls_certificates` 或 `services` 这类键只在 `void deploy --platform cloudflare` 时生效。平台部署会跳过不改变代码所接收内容的键，如 `account_id`、`routes` 与 `observability`，并给出平台对应的等价配置。
 
 ```ts
 export default defineConfig({
@@ -418,7 +540,7 @@ deploy: { cloudflare: { mode: 'atomic' } },
 
 对于使用了自定义 [Durable Objects](/docs/durable-state) 的 Worker，`deploy.cloudflare.mode: 'atomic'` 可以让每次部署都以原子方式进行。
 
-这个选择会作用于后续的 `void deploy`。原子部署会在新 Worker 通过就绪检查之前就把流量切过去；而 Durable Object 类迁移一旦跨过它的迁移边界就无法回滚。只想对单次部署生效请使用 `--atomic`。`deploy` 是 Void 自己的设置，不会传给 Cloudflare 的 Worker 配置。
+这个设置会作用于之后的每一次 `void deploy`。只想对单次部署生效请使用 `--atomic`。无论哪种方式，如果你设置了 `cloudflare.durable_objects.code_update_strategy`，Void 都会给出提示并使用 [Cloudflare 默认策略](/docs/durable-state)。跨过 Durable Object 类迁移后无法回滚。`deploy` 不会进入 Cloudflare 的 Worker 配置。
 
 ## routing
 
@@ -452,7 +574,7 @@ export default defineConfig({
 });
 ```
 
-开启后，链接、router 方法、重定向、rewrite、缓存重验证、岛屿表单与流客户端中的 URL 字符串都会与你的路由做类型比对。默认 `false`；`void init` 创建的新应用已启用。这只改变 TypeScript 检查，运行时的导航行为不变。细节见[检查 URL 字符串](/docs/type-safety)，其中说明可接受的 URL，以及对运行时才校验的值该如何断言。要检查 `routing.prerender`，请给它的路径加上标注（见下文）。
+开启后，链接、router 方法、重定向、rewrite、缓存重验证、岛屿表单与流客户端中的 URL 字符串都会与你的路由做类型比对。被 [`routing.rewrites`](#routingrewrites) 源匹配的 URL 也计入。默认 `false`；`void init` 创建的新应用已启用。这只改变 TypeScript 检查，运行时的导航行为不变。细节见[检查 URL 字符串](/docs/type-safety)，其中说明可接受的 URL，以及对运行时才校验的值该如何断言。要检查 `routing.prerender`，请给它的路径加上标注（见下文）。
 
 ### routing.headers
 
@@ -669,6 +791,14 @@ SvelteKit、Nuxt、Analog 与 Astro 使用它们自己的错误页面，会忽�
 - `"static"`：完全渲染好的 HTML 文件，来自 VitePress、纯 HTML 或外部工具。未匹配的路径返回 `404.html` 或 404 响应。
 - `"spa"`：静态产物加 SPA 兜底。非文件路径会以 `200` 状态回退到 `index.html`，让客户端路由开箱可用。
 
+### inference.framework
+
+为 Void 无法从 `package.json` 检测到的框架指定名称。唯一取值是 `"solid-start"`，用于 Solid 2 的 SSR start 模式。之后 Vite 插件与每条 CLI 命令都把应用视为该框架，且该设置优先于 `package.json` 中的框架包。`inference.appType` 必须为 `"framework"` 或省略。见 [Solid start 模式](/docs/frameworks/solid-start)。
+
+```json
+{ "inference": { "framework": "solid-start" } }
+```
+
 ### inference.outputDir
 
 当 `inference.appType` 为 `"spa"` 或 `"static"` 时，把它设为构建输出目录，相对项目根目录。默认是 `dist`。在依赖 `void` 的应用中，默认是 `dist/client`，`voidPlugin()` 会把浏览器文件构建到那里。
@@ -697,7 +827,7 @@ SvelteKit、Nuxt、Analog 与 Astro 使用它们自己的错误页面，会忽�
 | `void project status`   | 查看当前项目的部署状态                                             |
 | `void project logs`     | 查看运行时日志                                                     |
 | `void project rollback` | 回滚到之前的部署                                                   |
-| `void github connect`   | 连接仓库以启用托管的 GitHub 构建                                   |
+| `void github connect`   | 连接 GitHub 项目以启用托管的 GitHub 构建                           |
 
 <Callout type="tip" title="完整参考">
   完整的 API 与 CLI 参考位于随 `void` 包提供的 `node_modules/void/docs/reference/`，也可以在

@@ -23,7 +23,18 @@ void db migrate # 在本地应用
 void deploy     # 在远端应用并部署
 ```
 
-完整流程见[数据库命令](/docs/reference/cli/database)。
+完整流程见[数据库命令](/docs/reference/cli/database)。在 schema 中用 `sqliteTrigger` 声明 SQLite 触发器，生成的迁移会创建并更新它们。
+
+### 改动其他表依赖的列
+
+假设 `posts` 以 `onDelete: 'cascade'` 引用 `users`，而你给 `users.name` 加了默认值：
+
+```ts
+// db/schema.ts
+name: text('name').notNull().default('Anonymous'),
+```
+
+SQLite 必须为此重建 `users`。运行 `void db generate`：迁移会在替换 `users` 之前把 `posts` 以及任何引用 `posts` 的表的行暂时挪开，之后再放回去。它写入了什么、在什么情况下会停下，见 [D1 上的表重建](/docs/reference/cli/database)。
 
 ## 批量操作
 
@@ -59,7 +70,7 @@ export default defineConfig({
 
 在 Void 请求内，通过 `db` 发起的查询会共享一个 session。同一 session 中后续的读取至少能看到第一个查询看到的数据。新请求可能命中尚未追平的副本。需要最新数据时，可以[从主库读取](#用-primary-first-session-避开陈旧读)；想看到自己刚保存的改动，可以[携带 bookmark](#在后续请求里看到自己的写入)。
 
-在没有 Void 请求作用域的框架处理器中，对 `db` 的每个操作都从主库开始。用 `createDb(binding)` 可以开启一个能读副本的 session。原始 D1 查询或其他查询库请调用 `binding.withSession()`。直接对裸绑定发起的查询会从主库读取。
+在框架自己的处理器与任务中（例如 Astro 页面或 SvelteKit `load`），Void 不携带 bookmark，因此对 `db` 的每个操作都从主库开始。用 `createDb(binding)` 可以开启一个能读副本的 session。原始 D1 查询或其他查询库请调用 `binding.withSession()`。直接对裸绑定发起的查询会从主库读取。
 
 ### 用 primary-first session 避开陈旧读
 

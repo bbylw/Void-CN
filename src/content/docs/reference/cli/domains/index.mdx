@@ -15,7 +15,7 @@ void domain add <hostname> [--project <name>]
 void domain add shop.example.com
 ```
 
-托管的 Void 项目会打印 SaaS hostname 校验所需的 DNS 记录。直连 Cloudflare 的项目会添加一条 `custom_domain` 路由，并只同步路由配置本身，不改动 cron、queue 与 workflow 触发器；DNS 记录与 TLS 证书由 Cloudflare 在被固定账户的 zone 上管理。请先把遗留的单数 `route` 字段改成 `routes` 数组，否则添加域名可能遮蔽已有路由。请逐个注册子域名。
+托管的 Void 项目会打印 SaaS hostname 校验所需的 DNS 记录。如果平台要求为主机名所在 zone 提供 [TXT 记录](/docs/platform/installation/domains)，CLI 会先打印该记录；发布它之后再次运行 `void domain add`。直连 Cloudflare 的项目会添加一条 `custom_domain` 路由，并只同步路由配置本身，不改动 cron、queue 与 workflow 触发器；DNS 记录与 TLS 证书由 Cloudflare 在被固定账户的 zone 上管理。请先把遗留的单数 `route` 字段改成 `routes` 数组，否则添加域名可能遮蔽已有路由。请逐个注册子域名。
 
 ## `void domain delete`
 

@@ -3,10 +3,9 @@ title: 快速开始
 description: 创建一个 Void 应用、在本地运行并部署上线。也可以把 Void 接入已有的 Vite 项目。
 ---
 
-import Callout from '@/components/docs/Callout.astro';
 import Steps from '@/components/docs/Steps.astro';
 
-我们来构建一个小应用，包含一个 `/api/hello` 路由，从浏览器调用它，然后部署上线。如果你已经有 Vite 应用，可以直接从[这里开始](#把-void-加入已有的-vite-项目)。
+我们来构建一个小应用，包含一个 `/api/hello` 路由，从浏览器调用它，然后部署上线。如果你已经有 Vite 应用，可以把 Void 加入[已有项目](#把-void-加入已有的-vite-项目)。
 
 ## 创建应用
 
@@ -40,11 +39,7 @@ vpx void init
 
 选择你的 UI 框架、起始模板与部署目标。本示例中，如果你想要一个能在本地运行的数据库，请选择 D1。你可以现在连接 Cloudflare 账户，也可以等应用跑起来后再配置部署。
 
-<Callout type="tip" title="不需要全局安装 Vite+">
-  默认情况下，初始化流程会为项目安装 Vite+，并保留你现有的包管理器与锁文件。
-</Callout>
-
-使用 pnpm 时，`pnpm create void my-app` 可以一步创建项目目录并配置构建权限。
+初始化流程会保留你现有的包管理器与锁文件。使用 pnpm 时，`pnpm create void my-app` 可以一步创建项目目录并配置构建权限。
 
 如果 `pnpm add` 报 `ERR_PNPM_IGNORED_BUILDS`，请继续运行 `pnpm void init`。它会把所需权限写入 `pnpm-workspace.yaml`。
 
@@ -80,10 +75,7 @@ const { message } = await fetch('/api/hello');
 
 在编辑器中把鼠标悬停在 `message` 上。TypeScript 知道它是字符串，因为处理器返回的就是字符串。试着在处理器中把它改名为 `greeting`，TypeScript 会指出仍在读取 `message` 的客户端代码。
 
-<Callout type="info" title="数据库">
-  数据库起始模板还包含 `db/schema.ts`。它的 Drizzle schema 定义了你的表与查询类型；Void
-  会运行一个本地数据库，并在部署时为你开通一个真实的。
-</Callout>
+如果选择了 D1，`db/schema.ts` 会为你的[数据库](/docs/database)定义表。上面的路由带不带数据库都可以试。
 
 ## 部署
 
@@ -131,7 +123,7 @@ bunx void deploy --platform cloudflare
 vpx void deploy --platform cloudflare
 ```
 
-Void 会在需要时打开浏览器让你登录，构建应用、开通资源、执行迁移，然后打印出部署地址。之后的部署会使用已保存的目标。团队平台、CI 与回滚参见[部署](/docs/deployment)。
+Void 会在需要登录时打开浏览器，构建应用并打印出部署地址。在该地址打开 `/api/hello`，即可在生产环境看到同样的问候语。要为后续部署保存目标，请使用 `void connect`。资源开通、迁移、团队平台与 CI 参见[部署](/docs/deployment)。
 
 ## 把 Void 加入已有的 Vite 项目
 

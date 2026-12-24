@@ -135,24 +135,40 @@ export default function CreateUser() {
 
 `useForm` 返回一个响应式对象，包含：
 
-| 属性 / 方法                      | 用途                                                                                                                                                   |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `data` / `setData`               | 当前表单取值，类型与 action 的 body schema 一致。                                                                                                      |
-| `errors`                         | 字段级校验错误，按 body 字段名和嵌套路径（如 `profile.name`、`contacts.0.email`）作为键。                                                              |
-| `error`                          | action 错误，或 `null`。                                                                                                                               |
-| `throwOnError`（选项）           | 设为 `false` 时，认证与服务器失败留在 `form.error` 里而不是抛出。                                                                                      |
-| `post`, `put`, `patch`, `delete` | 用对应方法提交表单。在 React 中它们是原生 form action 回调。                                                                                           |
-| `pending`                        | 提交进行期间为 `true`。                                                                                                                                |
-| `hasChanges`                     | 表单数据与当前默认值不同则为 `true`。提交成功后，默认值更新为提交的取值，因此除非在提交期间编辑过表单，`hasChanges` 会变成 `false`。                   |
-| `wasSuccessful`                  | 提交成功后为 `true`，并保持到下一次提交。                                                                                                              |
-| `recentlySuccessful`             | 提交成功后的 2 秒内为 `true`，适合做闪现提示。                                                                                                         |
-| `reset(...fields)`               | 把表单数据重置到当前默认值（提交成功后的默认值是最后提交的取值）。字段名可自动补全。把 `{ initial: true }` 放在第一位可重置到传给 `useForm` 的初始值。 |
-| `resetOnSuccess`（选项）         | 为 `true` 时，提交成功后默认值重置为挂载时的取值，表单数据也一并重置（除非在提交期间被编辑过）。适合保存后清空的创建表单。                             |
-| `setError(field, message)`       | 给某个字段设置客户端校验错误，字段也可以是 `profile.name` 这类嵌套路径。                                                                               |
-| `clearErrors(...fields)`         | 清除校验错误。字段名可自动补全。清除父字段也会清除其嵌套字段的错误。                                                                                   |
-| `clearError()`                   | 清除 `error`。                                                                                                                                         |
+| 属性 / 方法                      | 用途                                                                                                                                                                           |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `data` / `setData`               | 当前表单取值，类型与 action 的 body schema 一致。                                                                                                                              |
+| `errors`                         | 字段级校验错误，按 body 字段名和嵌套路径（如 `profile.name`、`contacts.0.email`）作为键。包含页面在无 JavaScript 提交后返回的校验错误。                                        |
+| `error`                          | action 错误，或 `null`。                                                                                                                                                       |
+| `throwOnError`（选项）           | 设为 `false` 时，认证与服务器失败留在 `form.error` 里而不是抛出。                                                                                                              |
+| `post`, `put`, `patch`, `delete` | 用对应方法提交表单。在 React 中它们是原生 form action 回调。                                                                                                                   |
+| `pending`                        | 提交进行期间为 `true`。                                                                                                                                                        |
+| `hasChanges`                     | 表单数据与当前默认值不同则为 `true`。提交成功后，默认值更新为提交的取值，因此除非在提交期间编辑过表单，`hasChanges` 会变成 `false`。                                           |
+| `wasSuccessful`                  | 提交成功后为 `true`，并保持到下一次提交。                                                                                                                                      |
+| `recentlySuccessful`             | 提交成功后的 2 秒内为 `true`，从页面展示结果时开始计时，适合做闪现提示。                                                                                                       |
+| `result`                         | `reload: false` action 的返回值；当 action 以页面应答（重载、重定向或较旧服务端）时为 `undefined`。                                                                            |
+| `reset(...fields)`               | 把表单数据重置到当前默认值（提交成功后的默认值是最后提交的取值），同时清除所改字段的错误。字段名可自动补全。把 `{ initial: true }` 放在第一位可重置到传给 `useForm` 的初始值。 |
+| `resetOnSuccess`（选项）         | 为 `true` 时，提交成功后默认值重置为挂载时的取值，表单数据也一并重置（除非在提交期间被编辑过）。适合保存后清空的创建表单。                                                     |
+| `setError(field, message)`       | 给某个字段设置客户端校验错误，字段也可以是 `profile.name` 这类嵌套路径。                                                                                                       |
+| `clearErrors(...fields)`         | 清除校验错误。字段名可自动补全。清除父字段也会清除其嵌套字段的错误。                                                                                                           |
+| `clearError()`                   | 清除 `error`。                                                                                                                                                                 |
 
 对于嵌套字段，调用 `form.setError('profile.name', '请输入姓名')`。编辑该姓名会清除它的错误，并保留其他字段的错误。调用 `form.clearErrors('profile')` 可以清除整个 profile 的错误。
+
+重置字段只有在取值变化时才清除其校验错误。例如 `form.reset('password')` 清空密码框时，也会清除「密码不正确」消息。要保留该消息，在 reset 之后调用 `form.setError`。
+
+提交开始时会清除 `errors`。随后它的校验错误会替换所有错误，包括请求在途期间用 `setError` 设置的错误。
+
+校验错误会保留，直到你编辑对应字段、更新的错误响应替换它们，或按上面的方式清除：新提交、`clearErrors`，或改变字段的 `reset`。不含错误的响应会保留它们，无论来自刷新、保持页面的导航，还是另一个表单的成功提交：
+
+```ts
+import { useRouter } from '@void/react'; // 或 "@void/vue"、"@void/svelte"、"@void/solid"
+
+const router = useRouter();
+// 提交失败后，form.errors 为 { title: 'Title is required' }。
+await router.refresh();
+// 在编辑 title 之前，form.errors 仍保留该错误。
+```
 
 在 React 中原生表单提交用 `form.post`、`form.put`、`form.patch` 或 `form.delete` 作为原生 form action。需要可 await 的变更时，用 `action()`。在 Vue、Svelte 与 Solid 中，表单提交返回 `Promise<void>`；请捕获抛出的错误或使用框架的错误处理。
 
@@ -222,6 +238,168 @@ await action('/users/[id]?update', {
 ```
 
 在 React 中，把 `preserveScroll` 放在 `useForm()` 的第三个参数里。在 Vue、Svelte 与 Solid 中，把它传给提交方法，例如 `form.post({ preserveScroll: false })`。
+
+## 离开前询问
+
+有人写了一篇很长的提案，保存前按下了后退。把 `form.hasChanges` 传给 `useConfirmLeave()`，并在 `asking` 为 `true` 时显示你自己的询问：
+
+```tsx title="React"
+// pages/proposals/new.tsx
+import { Form, useConfirmLeave, useForm } from '@void/react';
+
+export default function NewProposal() {
+  const form = useForm('/proposals/new', { title: '' });
+  const leaving = useConfirmLeave(form.hasChanges);
+
+  return (
+    <>
+      <Form form={form}>
+        <input value={form.data.title} onChange={(e) => form.setData('title', e.target.value)} />
+        <button disabled={form.pending}>Save</button>
+      </Form>
+
+      {leaving.asking && (
+        <dialog ref={(dialog) => dialog?.showModal()} onClose={leaving.stay}>
+          <form method="dialog">
+            <p>Leave without saving?</p>
+            <button>Keep editing</button>
+            <button type="button" onClick={leaving.leave}>
+              Leave
+            </button>
+          </form>
+        </dialog>
+      )}
+    </>
+  );
+}
+```
+
+```vue title="Vue"
+<!-- pages/proposals/new.vue -->
+<script setup lang="ts">
+import { Form, useConfirmLeave, useForm } from '@void/vue';
+
+const form = useForm('/proposals/new', { title: '' });
+const leaving = useConfirmLeave(() => form.hasChanges);
+</script>
+
+<template>
+  <Form :form="form">
+    <input v-model="form.data.title" />
+    <button :disabled="form.pending">Save</button>
+  </Form>
+
+  <dialog
+    v-if="leaving.asking"
+    :ref="(el) => (el as HTMLDialogElement | null)?.showModal()"
+    @close="leaving.stay"
+  >
+    <form method="dialog">
+      <p>Leave without saving?</p>
+      <button>Keep editing</button>
+      <button type="button" @click="leaving.leave">Leave</button>
+    </form>
+  </dialog>
+</template>
+```
+
+```svelte title="Svelte"
+<!-- pages/proposals/new.svelte -->
+<script lang="ts">
+  import { Form, useConfirmLeave, useForm } from '@void/svelte';
+
+  const form = useForm('/proposals/new', { title: '' });
+  const leaving = useConfirmLeave(() => form.hasChanges);
+</script>
+
+<Form {form}>
+  <input bind:value={form.data.title} />
+  <button disabled={form.pending}>Save</button>
+</Form>
+
+{#if leaving.asking}
+  <dialog {@attach (dialog) => dialog.showModal()} onclose={leaving.stay}>
+    <form method="dialog">
+      <p>Leave without saving?</p>
+      <button>Keep editing</button>
+      <button type="button" onclick={leaving.leave}>Leave</button>
+    </form>
+  </dialog>
+{/if}
+```
+
+```tsx title="Solid"
+// pages/proposals/new.tsx
+import { Form, useConfirmLeave, useForm } from '@void/solid';
+import { Show } from 'solid-js';
+
+export default function NewProposal() {
+  const form = useForm('/proposals/new', { title: '' });
+  const leaving = useConfirmLeave(() => form.hasChanges);
+
+  return (
+    <>
+      <Form form={form}>
+        <input value={form.data.title} onInput={(e) => form.setData('title', e.target.value)} />
+        <button disabled={form.pending}>Save</button>
+      </Form>
+
+      <Show when={leaving.asking}>
+        <dialog ref={(dialog) => queueMicrotask(() => dialog.showModal())} onClose={leaving.stay}>
+          <form method="dialog">
+            <p>Leave without saving?</p>
+            <button>Keep editing</button>
+            <button type="button" onClick={leaving.leave}>
+              Leave
+            </button>
+          </form>
+        </dialog>
+      </Show>
+    </>
+  );
+}
+```
+
+从应用内的链接打开表单、输入标题后按下后退。对话框会覆盖在表单上方。**Keep editing** 保留文字、滚动位置与地址原样；**Leave** 前往你请求的页面，前进仍然可用。
+
+可以传入任意条件，例如正在上传中。React 接收取值；Vue、Svelte 与 Solid 接收函数，以便读取最新值。
+
+### Void 何时询问
+
+在任何内容替换页面前，Void 都会询问：`Link`、`router.visit()`、后退、前进，或重定向到登录页的 `router.refresh()`。它会持续观察到下一个页面上屏为止，因此该页面加载或在 Suspense 中等待期间输入的文字也计入。以下情况不会询问：
+
+- **页面保持不变。** 锚点链接、查询变化与刷新会保留屏幕上的文字。带 `preserveState: false` 的访问会让页面从头开始，因此会询问。
+- **通过 `useForm` 或 `action()` 提交。** 包括保存之后的重定向。Void 无法判断一次保存覆盖哪个表单，因此保存一个表单时不会就另一个表单询问。向其他页面发送其他方法的 `Link` 或 `router.visit()`（例如退出登录），会在发送请求前询问。发送到页面自身路径的请求则不会询问；如果其应答是另一个页面，Void 会在显示该页面前询问，而选择留下不会撤销已发出的请求。
+
+如果你的应用以其他方式保存后再导航，可以为该次访问跳过询问。这同样覆盖页面上的每个表单：
+
+```ts
+await saveDraft(form.data);
+await router.visit('/proposals', { confirmLeave: false });
+```
+
+在 React 中，`onSuccess` 内部的访问也这样处理，它在 `form.hasChanges` 更新之前运行。
+
+如果询问打开期间有人尝试以其他方式离开，对话框保持打开，**Leave** 前往最新目标。页面上两个组件都有改动时，会依次询问。要只询问一次，把两个条件传给同一个调用。
+
+**Leave** 覆盖访客被询问的改动。之后可以在该表单中继续输入而不再被询问。如果在下一个页面加载期间编辑了另一个表单，或保存、清除了第一个表单后再次编辑，Void 会就新的改动询问。
+
+在页面中调用 `useConfirmLeave()`。布局在页面之间保持挂载，但仍会在每个页面上询问。
+
+### Void 无法阻止的情况
+
+- **关闭或刷新标签页，或跟随普通 `<a>`：** 浏览器用自己的话术询问，且仅在访客点击或输入过页面时。
+- **后退越过应用加载的页面：** 如果有人直接打开表单 URL，后退会离开到另一个文档，因此由浏览器而不是应用询问。
+- **Mac 上的 Safari：** 指向其他站点的普通 `<a>` 可能不询问就离开。使用 `Link`，它会显示你的询问。
+- **iPhone 与 iPad：** 这些情况下浏览器从不询问。有人登录或退出后，Void 还会[重新加载其他标签页](/docs/auth)，那里的草稿会丢失。应用内的链接、后退与前进仍会显示你的询问。
+- **手机：** 滑走浏览器会不询问地关闭页面。
+- **[岛屿页面](/docs/pages-routing/islands)：** 每次导航都加载新文档，因此只出现浏览器的提示。
+- **浏览器开始加载另一个文档之后输入的文字：** 普通 `<a>`、刷新或指向其他站点的链接到达需要时间，浏览器只在开始时询问。
+- **保存重定向期间输入的文字：** 不受保护。`form.pending` 为 `true` 时禁用字段。
+
+访客按下后退时，地址栏可能在你的询问出现之前短暂显示上一个页面。在 26.2 之前的 Safari 与 147 之前的 Firefox 中，Void 无法阻止后退到应用用自己的 `history.pushState()` 或 `replaceState()` 写入的历史条目；越过这类条目更长距离的后退可能少停一个条目。对其中某个页面重新加载之前留下的条目，或旧版 Void 写入的条目，情况相同。这些情况下草稿保留，但地址栏可能显示另一个页面。
+
+如果丢失文字影响较大，就在输入时保存草稿。
 
 ## 具名 Action
 
@@ -326,7 +504,34 @@ if (reply.ok) console.log(reply.result?.count); // 2
 
 完整的 Pages 路由会把计数放进 `reply.result`，并跳过 loader。URL 与历史记录条目保持不变，`pageData` 为 `undefined`。action 可以返回 `Date` 这类可序列化的值，也可以什么都不返回，仅确认请求。权限要在 action 或中间件中检查，因为 loader 不会运行。
 
-表单与较旧的服务端仍会刷新页面。等待期间离开或刷新页面时，`action()` 会以 `AbortError` 拒绝。服务端仍可能完成工作。在 React 中，等待时显示导航回退可能影响焦点或滚动位置。
+提交到同一 action 的表单会在 `form.result` 中拿到计数：
+
+```ts
+import { useForm } from '@void/vue'; // 或 "@void/svelte"、"@void/solid"
+
+const form = useForm('/imports?preview', { names: '' });
+
+async function preview() {
+  await form.post();
+  console.log(form.result?.count); // 2
+}
+```
+
+在 React 中，提交方法不返回值，因此 `onSuccess` 接收结果，提交渲染后 `form.result` 持有它。不带 `reload: false` 的 action 保留无参回调，因此 `onSuccess: form.reset` 这类辅助函数仍然有效。带结果的 action 仍可能重定向，或由较旧服务端应答，此时回调不带结果调用，因此要对取值做防护：
+
+```tsx
+const form = useForm(
+  '/imports?preview',
+  { names: '' },
+  {
+    onSuccess: (result) => {
+      if (result) toast.success(`${result.count} names ready`);
+    },
+  },
+);
+```
+
+提交到不带 `reload: false` 的 action 的表单，以及较旧的服务端，仍会刷新页面。等待期间离开或刷新页面时，`action()` 会以 `AbortError` 拒绝。服务端仍可能完成工作。在 React 中，等待时显示导航回退可能影响焦点或滚动位置。
 
 要在变更之后刷新页面，请先 await action 再调用 `router.refresh()`。公开 ISR 仍可能返回缓存的页面。
 
@@ -337,6 +542,8 @@ if (reply.ok) console.log(reply.result?.count); // 2
 ## 校验错误
 
 `withValidator()` 与 `ValidationError` 会自动填充 `form.errors`。
+
+页面在 hydration 之前提交，或 JavaScript 关闭时提交，会带着校验错误返回。页面加载后 `form.errors` 包含这些错误，每条消息出现在你渲染表单的位置。编辑字段会清除其错误，与提交产生的错误一样。
 
 `400`、`404`、`409`、`422`、`429` 这类预期错误留在表单或 `action()` 调用处。`useForm` 把它们存进 `form.errors` 或 `form.error`；`action()` 返回 `{ ok: false, error }`。
 
@@ -408,7 +615,7 @@ Action 可以为了自定义校验逻辑抛出 `ValidationError`：
 import { defineHandler, ValidationError } from 'void/handler';
 
 export const action = defineHandler(async (c) => {
-  const body = await c.req.json();
+  const body = await c.req.json<{ email: string }>();
   if (await emailExists(body.email)) {
     throw new ValidationError({ email: 'Email already taken' });
   }

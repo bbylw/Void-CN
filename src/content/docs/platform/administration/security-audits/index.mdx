@@ -39,28 +39,45 @@ void platform security policy public
 | 关闭（默认） | 什么都不扫                         |
 | 仅公开项目   | 公开的项目，或没有零信任防护的项目 |
 | 全部项目     | 每个项目                           |
+| 仅选项目     | 规则为 `always` 的项目             |
 
-新模式会在每个项目的下次部署时生效。第一次扫描审查整个部署，之后的扫描覆盖自上次成功扫描以来的变更。用 `--plan` 预览某个策略会影响多少项目。要立即复查已有的部署，请[重新扫描线上应用](#重新扫描线上应用)。
+用 `--plan` 查看策略覆盖多少项目。策略在每个项目的下次部署时生效。要更早开始，[重新扫描线上应用](#重新扫描线上应用)。
+
+首次扫描时，整个部署都可被审查。大型应用可能需要多次扫描，每次最多审查 25 个文件。后续扫描覆盖自上次成功扫描以来的变更，并接上尚未处理的文件，包括公开前扫描过程中的文件。
+
+静态站点或 SPA 没有源码，因此永不扫描：部署时、重扫、sweep、backfill、本地检查，以及公开前都不会扫描。其规则也不能设为 `always`。
 
 平台管理员可以为单个项目设置自己的规则，在管理界面的项目 **Security** 区块，或用 `void platform security policy --project <project-id> <inherit|always|never>`：
 
-| 规则            | 扫描范围                                                 |
-| --------------- | -------------------------------------------------------- |
-| inherit（默认） | 按扫描模式决定                                           |
-| always          | 每次部署都扫描，即使零信任正在保护该项目                 |
-| never           | 不扫描，但开启「公开前扫描」时仍会执行公开前的那一次扫描 |
+| 规则            | 扫描范围                                                                         |
+| --------------- | -------------------------------------------------------------------------------- |
+| inherit（默认） | 按扫描模式决定                                                                   |
+| always          | 每次部署都扫描，即使零信任正在保护该项目。在仅选项目模式下，它是唯一被扫描的项目 |
+| never           | 不扫描，但开启「公开前扫描」时仍会执行公开前的那一次扫描                         |
 
 模式为「关闭」时，项目规则不起作用。项目页面与 `void project security status` 会说明该项目为什么被扫描或不被扫描。平台管理员可以在管理界面的 **Security** 中管理这些设置。
 
+### 扫描选定的项目
+
+要只扫描你选定的项目，先把每个项目设为 `always` 规则，再把模式设为仅选项目：
+
+```sh
+void platform security policy --project <project-id> always
+void platform security policy selected --plan
+void platform security policy selected
+```
+
+新项目默认是 `inherit`，因此在该模式下需要先给它 `always` 规则才会被扫描。Sweep 与 backfill 也只覆盖这些项目。开启[公开前扫描](#项目公开前扫描)时，任何申请公开的项目仍会被扫描，无论其规则是什么。
+
 ## 扫描什么
 
-部署上线时开始扫描。回滚、失败的部署与 `preview-*` 项目不会被扫描。更新的部署会取代仍在排队中的扫描。代码没有变化的重新部署会记为“无变更”，不产生费用。
+部署上线时开始扫描。回滚、失败的部署、静态与 SPA 站点与 `preview-*` 项目不会被扫描。更新的部署会取代仍在排队中的扫描。代码没有变化的重新部署会记为“无变更”，不产生费用。
 
 打开一次扫描即可查看它审查了哪些文件。例如，`Changes since dpl_7c20 · source diff · 14 files · complete` 表示它审查了该部署以来的 14 个变更文件。对于大型变更，你还可以看到哪些文件仍在等待。
 
 `partial` 扫描会保留它已确认的问题。查看它的标签以了解还剩什么：
 
-- `backlog N files`：后续扫描会从这些文件开始。
+- `backlog N files`：尚未审查的文件。下一次扫描先处理它们，连同新变更一起，每次最多 25 个。
 - `dependencies not reviewed`：注册表包占了代码的很大一部分，扫描器会跳过它们。
 - 被标记为过大、非文本或路径不受支持的文件，需要先做出改动，扫描器才能读取它们。
 
@@ -82,17 +99,19 @@ CLI 会列出将要上传的文件、负责审查的模型，以及[扫描的花
 
 | 模型                                               | 运行方     |
 | -------------------------------------------------- | ---------- |
-| `@cf/deepseek-ai/deepseek-v4.1-flash-1017`（默认） | Cloudflare |
+| `@cf/deepseek-ai/deepseek-v4.1-flash-1214`（默认） | Cloudflare |
 | `@cf/zai-org/glm-5.3`                              | Cloudflare |
-| `openai/gpt-6.1-terra`、`openai/gpt-6.1-sol`       | OpenAI     |
+| `openai/gpt-6.1-terra`、`openai/gpt-6.2-sol`       | OpenAI     |
 | `anthropic/claude-sonnet-5.5`                      | Anthropic  |
 | `anthropic/claude-opus-5.5`                        | Anthropic  |
+
+`@cf/deepseek-ai/deepseek-v4.1-flash-1214` 替代 `@cf/deepseek-ai/deepseek-v4.1-flash-1017`，`openai/gpt-6.2-sol` 替代 `openai/gpt-6.1-sol`。按旧 ID 保存的平台默认模型、被屏蔽模型或项目选择，现在都指替代模型。升级时已在运行的扫描仍用旧模型完成。
 
 在选择 OpenAI 或 Anthropic 之前，请先决定该提供方是否可以接收项目变更的代码、相关文件，以及过往的问题与评论。提供方可能会在有限时间内保留请求数据，也可能拒绝一次扫描。被拒绝会显示在扫描结果中。
 
 设置第三方平台默认模型时接受提供方声明。每个项目还需要其所有者或管理员接受该声明。在此之前，该项目使用 Cloudflare 模型。要让所有审查都留在 Cloudflare，请屏蔽第三方模型。
 
-除非你[保存了自己的密钥](#使用自己的提供方密钥)，第三方模型还需要平台运行时令牌上的 AI 权限。参见[每个令牌需要选择的权限](/docs/platform/installation/credentials)。探测会指出缺失的权限，并列出暂时无法选择的模型。如果扫描器镜像仍在准备中，请再次运行探测。
+除非你[保存了自己的密钥](#使用自己的提供方密钥)，第三方模型还需要平台运行时令牌上的 AI 权限。参见[Cloudflare API 令牌](/docs/platform/installation/credentials#cloudflare-api-令牌)。探测会指出缺失的权限，并列出暂时无法选择的模型。如果扫描器镜像仍在准备中，请再次运行探测。
 
 项目所有者与管理员可以用 `void project security model` 从同一份列表中挑选项目的模型。
 
@@ -108,6 +127,8 @@ void platform security probe
 Void 会在加密保存之前先测试该密钥。调用仍会经过 AI Gateway，按标价计量，并计入[消费额度](#消费额度)。如果之前无法选择该提供方的模型，请在保存后运行探测。保存新密钥会替换旧密钥。`--remove-key` 会删除它：扫描回到 Unified Billing，探测再次通过之前这些模型无法选择。`void platform security status` 会显示保存了哪些密钥，但绝不显示密钥本身。
 
 ## 问题
+
+管理后台列出跨项目的问题。作为平台管理员，要阅读问题及其讨论、或记录解决结果，用 `void platform security show` 或 `void platform security resolve`。参数见[问题与扫描](/docs/reference/cli/platform-security#问题与扫描)。
 
 可以把问题解决为已修复、误报或已接受风险，并附上最多 4000 字符的评论。后续扫描可以确认或重新打开问题。项目所有者、项目管理员与平台管理员在复核之后可以关闭问题。
 
@@ -141,7 +162,7 @@ void project security severity F-12 medium --comment "Only reachable by admins"
 - 每次 `void deploy` 到 Void 平台的结尾，已登录且有权部署的用户会看到标题（CI 运行与只读成员只看到计数与 id），
 - `void project security status`，以及 `void project status` 中的一行 `Security`，
 - 项目的安全页面（`void project security open`），协作成员及以上可以评论，所有者与项目管理员还能解决问题、选择模型、设置预算，并跳过被阻塞的公开请求。带用户后台的平台在 **Projects** 列表的 **Security** 后也有同样的页面，
-- GitHub 上，针对从[已连接仓库](#github-检查)构建的部署，
+- GitHub 上，针对从[已连接存储库](#github-检查)构建的部署，
 - 管理界面中，带 **Urgent** 过滤。
 
 可以用 `void project security list --format sarif`（或对所有项目使用 `void platform security findings --format sarif`）把问题导出为 SARIF。
@@ -150,22 +171,24 @@ void project security severity F-12 medium --comment "Only reachable by admins"
 
 ## 重新扫描线上应用
 
+即使 Void 未能为部署调度扫描，部署仍可上线。如果符合条件的线上部署没有出现在 **Scans** 中，使用下面的重扫或 backfill。
+
 这些扫描审查的内容比部署扫描更多。每次都会花钱，并计入[消费额度](#消费额度)：
 
 | 目的                                     | 运行方式                                                                      | 谁可以运行                       |
 | ---------------------------------------- | ----------------------------------------------------------------------------- | -------------------------------- |
-| 立刻完整扫描某个项目的线上部署           | `void project security scan`，或 `void platform security rescan <project-id>` | 项目所有者或管理员，或平台管理员 |
+| 现在扫描某个项目的线上部署               | `void project security scan`，或 `void platform security rescan <project-id>` | 项目所有者或管理员，或平台管理员 |
 | 扫描开启安全审计之前上线的应用           | `void platform security backfill`                                             | 平台管理员                       |
 | 按计划完整复查每个线上应用               | `void platform security sweeps on --every-days 30`                            | 平台管理员                       |
 | 第三方模型失败时在 Cloudflare 上重新扫描 | `void platform security fallback on`                                          | 平台管理员                       |
 
-确认完整扫描之前，请检查它的模型与[花费上限](#扫描花费上限)。加上 `--client-assets` 会一并包含从已部署 source map 读取的客户端代码。backfill 每次最多处理 50 个项目；其余的请再次运行。如果平台已不再保存某个部署的代码，请重新部署该项目再扫描。
+确认重扫之前，请检查它的模型与[花费上限](#扫描花费上限)。加上 `--client-assets` 会一并包含从已部署 source map 读取的客户端代码。大型应用仍在分批审查时（尚无成功扫描，或线上部署扫描的 backlog 中仍有文件），不带 `--client-assets` 的重扫会审查下一批次，最多 25 个文件，而不是整个应用。backfill 每次最多处理 50 个项目；其余的请再次运行。如果平台已不再保存某个部署的代码，请重新部署该项目再扫描。
 
 按计划的 sweep 与 fallback 扫描默认关闭。fallback 会用默认的 Cloudflare 模型把失败的第三方扫描重试一次。参见[问题与扫描](/docs/reference/cli/platform-security)。
 
 ## GitHub 检查
 
-如果你用 `void github connect` 连接过仓库，请打开已部署 commit 上的 `Void Security Audit` 检查。它会显示紧急计数，并链接到项目的安全页面，该页面的访问限于项目成员。未完成的扫描会带有标注。该检查是中立的，并且两种构建执行器都适用。终端部署与未连接的 CI 任务不会添加 GitHub 检查。
+如果你用 `void github connect` 连接过存储库，请打开已部署 commit 上的 `Void Security Audit` 检查。它会显示紧急计数，并链接到项目的安全页面，该页面的访问限于项目成员。未完成的扫描会带有标注。该检查是中立的，并且两种构建执行器都适用。终端部署与未连接的 CI 任务不会添加 GitHub 检查。
 
 当有未处理的紧急问题时，该 commit 的每个打开的 pull request（最多五个）都会收到一条带相同计数的评论，后续扫描会就地更新它。该评论需要 GitHub App 的 **Pull requests: Read and write** 权限；只有只读权限时，仅发布检查。
 
@@ -182,7 +205,7 @@ void platform config plans set pro --security-cap 200
 
 现在一个 Pro 项目最多可以使用共享的 500 美元预算中的 200 美元。针对单个项目的限额优先于所有者的计划，其次是默认的项目额度。所有者或项目管理员可以为自己项目选择更低的上限。即便默认的项目额度关闭，计划额度依然生效。把计划的 `--security-cap` 设为 `none` 可移除其额度，设为 `inherit` 则使用默认值。参见[安全扫描额度](/docs/platform/administration/plans#安全扫描额度)。
 
-所有扫描，包括重扫与公开前扫描，都会计入这些预算；预算每个自然月（UTC）重置。月度额度可以跳过或中止一次扫描，而部署继续进行。扫描恢复后，下一次扫描会审查自上次成功扫描以来的变更；如果没有可比的扫描，则审查整个应用。
+所有扫描，包括重扫与公开前扫描，都会计入这些预算；预算每个自然月（UTC）重置。月度额度可以跳过或中止一次扫描，而部署继续进行。扫描恢复后，下一次扫描会审查自上次成功扫描以来的变更；如果没有可比的扫描，则审查整个应用（大型应用分批进行）。
 
 两个额度默认都关闭。平台为扫描单独付费，不计入计划的 AI 用量。在 **Scans** 页面上，你可以对比计量成本与 AI Gateway 约一小时后报告的成本。项目达到额度 80% 与 100% 时，项目所有者与管理员会收到邮件。平台额度达到同样的阈值时，平台管理员每月各收到一次提醒。
 
@@ -194,14 +217,14 @@ void platform config plans set pro --security-cap 200
 void platform security limits --scan-usd 2.50
 ```
 
-扫描开始前，CLI 会把该上限作为预估成本显示出来。Void 会按月额度预留这笔金额。如果下一次模型调用会超出剩余预算，扫描会以未完成状态停止并保留已有的问题。如果某次调用的实际花费高于预估，最终成本可能超过上限。
+扫描开始前，CLI 会把该上限作为预估成本显示出来。Void 会按月额度预留这笔金额。扫描运行到完成、或达到该上限及其他单扫描限额（调用次数、输入或输出 token、时间）为止。使用 Cloudflare 模型时，问题排查在距最近限额还剩约 40% 时请求报告，为核实已发现的问题留出空间。大型调用仍可能占用这份余量。保存的限额很低时，扫描可能确认不出任何结果。如果下一次模型调用会超出剩余预算，扫描以未完成状态停止；它保留已确认的问题，因此在第一份报告之前停止则不保留任何问题。如果某次调用的实际花费高于预估，最终成本可能超过上限。
 
 上限可选 0.01 到 12 美元，或者传入 `--scan-usd auto` 按配置的输入与输出额度定价。自动上限最多按 120 万输入 token 计算。对 Anthropic 模型，自动上限与每次调用的预估都使用 5 分钟缓存写入价率（输入标价的 1.25 倍）。使用默认 token 设置时，Opus 的扫描上限为 8.40 美元。
 
-升级会保留你已保存的扫描上限。如果扫描提前停止，请先检查它触到了哪个上限再调整。例如，允许一次扫描最多 500 次调用、最长一小时：
+升级会保留你已保存的扫描上限。1.13 之前保存过限额的安装，除非改动过，保留当时的默认值：每次扫描 1,200,000 输入 token、80 次调用、20 分钟。这些可能导致大型应用的完整扫描提前停止。如果扫描提前停止，请先检查它触到了哪个上限再调整。例如，要使用当前默认值：
 
 ```sh
-void platform security limits --scan-calls 500 --scan-timeout 60
+void platform security limits --scan-input-tokens 10000000 --scan-calls 500 --scan-timeout 60
 ```
 
 ## 邮件
@@ -218,7 +241,9 @@ void platform security limits --scan-calls 500 --scan-timeout 60
 | 因平台原因导致大量扫描失败，每天最多一次             | 平台管理员                       |
 | 每周摘要，用 `void platform security digest on` 开启 | 平台管理员                       |
 
-邮件只包含标题、严重程度与文件路径，绝不包含代码。模式设为关闭之后才完成的扫描不会发邮件。没有[邮件域名](/docs/platform/administration/email)时，同样的信息在 CLI 与项目页面上，跳过记录也仍会显示在管理页面。要把这些事件发到你自己的系统，请设置 `void platform security webhook <https-url>`：一个只带 id 与计数的签名请求体，即使没有邮件域名也会发送。参见[告警、摘要与 webhook](/docs/reference/cli/platform-security)。
+通知邮件包含标题、严重程度与文件路径，源码不会进入邮件。模式设为关闭之后，仍在完成的扫描也不再发邮件。
+
+没有[邮件域名](/docs/platform/administration/email)时，在 CLI 或项目页面阅读问题，在管理页面查看跳过记录。要在你自己的系统接收事件，用 `void platform security webhook <https-url>` 配置[签名 webhook](/docs/reference/cli/platform-security)。它独立于邮件传递 ID 与计数。
 
 ## 项目公开前扫描
 
@@ -228,9 +253,9 @@ void platform security limits --scan-calls 500 --scan-timeout 60
 void platform security public-gate on
 ```
 
-该门禁需要扫描模式为「仅公开」或「全部」、最近一次探测通过，且平台零信任开启并且不是仅公开模式。开启期间，平台零信任不能被禁用或切换为仅公开。关闭门禁或把模式设为关闭会取消尚未处理的请求；这些项目保持受保护。
+该门禁需要扫描模式为「仅公开」「全部」或「选定」、最近一次探测通过，且平台零信任开启并且不是仅公开模式。开启期间，平台零信任不能被禁用或切换为仅公开。关闭门禁或把模式设为关闭会取消尚未处理的请求；这些项目保持受保护。
 
-当有人运行 `void project zero-trust public` 时，项目**保持受保护**，请求等待扫描。部署照常工作。
+当有人运行 `void project zero-trust public` 时，项目**保持受保护**，请求等待扫描。部署照常工作。大型应用要在全部批次审查完成后才公开；每完成一个批次，Void 就排队下一批。[公开审批](/docs/platform/administration/zero-trust)设为 `admin` 时，干净的扫描还需要安装管理员批准请求。
 
 | 状态       | 含义                                                       | 该怎么做                            |
 | ---------- | ---------------------------------------------------------- | ----------------------------------- |
@@ -240,9 +265,9 @@ void platform security public-gate on
 | 文件未读取 | 扫描无法读取某些项目文件（过大、非文本，或无法发送的路径） | 修复后重新部署，或跳过              |
 | 需要新部署 | 线上代码无法证明，或修复需要更新的部署                     | 重新部署，或跳过                    |
 
-如果以误报或已接受风险解决问题，待处理的请求可以立即继续。如果标记为**已修复**，请部署修复，好让 Void 验证它。对更新的 Worker 部署做一次干净扫描即可，即使代码未变更；静态站点则需要有变更的部署。
+如果以误报或已接受风险解决问题，待处理的请求可以立即继续。如果标记为**已修复**，请部署修复，好让 Void 验证它。对更新的 Worker 部署做一次干净扫描即可，即使代码未变更。
 
-门禁只覆盖已有项目从受保护到公开的变更。一开始就公开的项目与 `preview-*` 项目不在覆盖范围内。之后发现的问题不会让已公开的项目重新变为私有。
+门禁只覆盖已有项目从受保护到公开的变更。一开始就公开的项目与 `preview-*` 项目不在覆盖范围内。静态或 SPA 站点不被扫描，因此立即公开；公开审批为 `admin` 时，需经一名安装管理员批准后公开。之后发现的问题不会让已公开的项目重新变为私有。
 
 ### 跳过扫描
 
@@ -253,7 +278,7 @@ void project zero-trust bypass --reason "Scanner down since 09:00; launch today.
 void platform security bypass <project-id> --reason "Scanner down since 09:00; launch today."
 ```
 
-跳过绝不会绕过未处理的紧急问题：它会被拒绝，也不会记录任何内容。每次跳过都会带着理由记录，并通过邮件发给每位平台管理员；用 `void platform security bypasses` 列出它们。之后发现的问题按正常流程处理。
+跳过绝不会绕过未处理的紧急问题：它会被拒绝，也不会记录任何内容。公开审批设为 `admin` 时，只有安装管理员可以跳过扫描、把紧急问题标记为误报或已接受风险，或下调其严重程度。每次跳过都会带着理由记录，并通过邮件发给每位平台管理员；用 `void platform security bypasses` 列出它们。之后发现的问题按正常流程处理。
 
 ## 用户会看到什么
 

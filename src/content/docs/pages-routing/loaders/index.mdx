@@ -30,24 +30,6 @@ export const loader = defineHandler(async (c) => {
 
 返回 `Response.json()` 则改用 JSON 转换。函数与自定义类实例不能作为页面数据发送。
 
-## 响应状态
-
-用 `c.status()` 让当前页面带上 `403`、`503` 这类 HTTP 错误状态，props 照常返回：
-
-```ts title="pages/maintenance.server.ts"
-import { defineHandler } from 'void/handler';
-
-export const loader = defineHandler((c) => {
-  c.status(503);
-  c.header('Retry-After', '120');
-  return { message: 'Down for maintenance' };
-});
-```
-
-浏览器收到 HTTP `503` 与 `Retry-After` 头，页面则用 `{ message: 'Down for maintenance' }` 渲染。客户端导航使用相同的状态、props 与布局。
-
-也可以在中间件里 `await next()` 之前设置状态，但必须在 deferred 流式渲染开始之前完成。想改为显示错误组件而不是所请求的页面，请[抛出 `HTTPException`](/docs/pages-routing/errors)。
-
 ## 在页面组件中使用数据
 
 页面组件把 loader 的结果作为 props 接收。把推断出的类型从服务端文件导出，组件就能与之保持同步：
@@ -116,6 +98,24 @@ export default function UsersPage(props: Props) {
 }
 ```
 
+## 响应状态
+
+用 `c.status()` 让当前页面带上 `403`、`503` 这类 HTTP 错误状态，props 照常返回：
+
+```ts title="pages/maintenance.server.ts"
+import { defineHandler } from 'void/handler';
+
+export const loader = defineHandler((c) => {
+  c.status(503);
+  c.header('Retry-After', '120');
+  return { message: 'Down for maintenance' };
+});
+```
+
+浏览器收到 HTTP `503` 与 `Retry-After` 头，页面则用 `{ message: 'Down for maintenance' }` 渲染。客户端导航使用相同的状态、props 与布局。
+
+也可以在中间件里 `await next()` 之前设置状态，但必须在 deferred 流式渲染开始之前完成。想改为显示错误组件而不是所请求的页面，请[抛出 `HTTPException`](/docs/pages-routing/errors)。
+
 ## Deferred Props
 
 慢数据用 `defer()`。页面立即渲染，数据就绪后再收到结果：
@@ -168,7 +168,7 @@ export default function Dashboard({ projects, usage }: Props) {
 
 被拒绝的 deferred prop 会从 `use()` 中抛出。如果页面需要展示自定义的失败状态，请在 `Suspense` 边界之外再包一层普通的 React 错误边界。若要在 React 的 props 类型标注里显式写出 deferred 类型，请从 `@void/react` 导入 `Deferred`；适配器导出的类型是 `Promise<T>`。
 
-生产环境中，deferred prop 里的意外错误会以 `Internal Server Error` 到达页面；想显示自己的消息，请抛出 [`HTTPException`](/docs/integrations/hono)。
+生产环境中，deferred prop 里的意外错误会以 `Internal Server Error` 到达页面；想显示自己的消息，请抛出 [`HTTPException`](/docs/integrations/hono)。如果页面抛出该错误，[`_error`](/docs/pages-routing/errors) 会显示它的状态与消息。
 
 在 Vue、Svelte 与 Solid 中，`Deferred<T>` 表现为一个三态的[可辨识联合](https://www.typescriptlang.org/docs/handbook/2/narrowing.html#discriminated-unions)：
 
@@ -263,3 +263,231 @@ export const loader = defineHandler<Props>(async (c) => {
 ```
 
 `metrics` 与 `chart` 都由 analytics resolver 的单次调用解析得到，而组件收到的是两个独立的 `Deferred<T>` prop。
+
+## 客户端导航与预取
+
+loader 会在整页加载、客户端导航，以及 [`Link` 预取](/docs/reference/api/pages)页面时运行。`c.isClientNavigation()` 在导航或预取时返回 `true`，整页加载时返回 `false`。
+
+把数据保存在客户端缓存中的应用，可以在客户端导航时跳过查询。页面立即打开并读取缓存：
+
+```ts
+// pages/projects/index.server.ts
+import { projects } from '@schema';
+import { defineHandler } from 'void';
+import type { InferProps } from 'void';
+import { db } from 'void/db';
+
+export type Props = InferProps<typeof loader>;
+
+export const loader = defineHandler(async (c) => {
+  if (c.isClientNavigation()) {
+    // 页面读取客户端缓存，缓存为空时再获取。
+    return { projects: undefined };
+  }
+  // 整页加载渲染数据，页面用它填充缓存。
+  return { projects: await db.select().from(projects) };
+});
+```
+
+预取算作客户端导航。随后的导航复用预取结果，因此即使在悬停时这个 loader 也保持轻量。
+
+### 不经过 loader 渲染
+
+假设项目列表已经在浏览器中。上面的 loader 跳过了数据库查询，但没有可复用预取时，访问仍会请求页面数据。从页面组件导出 `clientProps`，让页面代码一加载就从缓存渲染。
+
+```ts
+// pages/projects/index.server.ts
+import { projects } from '@schema';
+import { defineHandler } from 'void';
+import { db } from 'void/db';
+
+export type Project = typeof projects.$inferSelect;
+// 页面改为读取客户端缓存时为 undefined。
+export type Props = { projects: Array<Project> | undefined };
+
+export const loader = defineHandler<Props>(async () => {
+  // 整页加载渲染数据，页面用它填充缓存。
+  return { projects: await db.select().from(projects) };
+});
+```
+
+```tsx title="React"
+// pages/projects/index.tsx
+import type { PageClientProps } from 'void/routes';
+import type { Props } from './index.server';
+
+// 客户端导航立即渲染并读取客户端缓存。
+export const clientProps: PageClientProps<'/projects'> = () => ({ projects: undefined });
+
+export default function ProjectsPage(props: Props) {
+  // props.projects 存在时填充缓存，否则读取或获取。
+}
+```
+
+```vue title="Vue"
+<!-- pages/projects/index.vue -->
+<script lang="ts">
+import type { PageClientProps } from 'void/routes';
+
+// 客户端导航立即渲染并读取客户端缓存。
+export const clientProps: PageClientProps<'/projects'> = () => ({ projects: undefined });
+</script>
+
+<script setup lang="ts">
+import type { Props } from './index.server';
+
+const props = defineProps<Props>();
+// props.projects 存在时填充缓存，否则读取或获取。
+</script>
+```
+
+```svelte title="Svelte"
+<!-- pages/projects/index.svelte -->
+<script module lang="ts">
+  import type { PageClientProps } from 'void/routes';
+
+  // 客户端导航立即渲染并读取客户端缓存。
+  export const clientProps: PageClientProps<'/projects'> = () => ({ projects: undefined });
+</script>
+
+<script lang="ts">
+  import type { Props } from './index.server';
+
+  let { projects }: Props = $props();
+  // projects 存在时填充缓存，否则读取或获取。
+</script>
+```
+
+```tsx title="Solid"
+// pages/projects/index.tsx
+import type { PageClientProps } from 'void/routes';
+import type { Props } from './index.server';
+
+// 客户端导航立即渲染并读取客户端缓存。
+export const clientProps: PageClientProps<'/projects'> = () => ({ projects: undefined });
+
+export default function ProjectsPage(props: Props) {
+  // props.projects 存在时填充缓存，否则读取或获取。
+}
+```
+
+链接、`router.visit()` 以及后退、前进都可以直接用 `clientProps` 返回的 props 渲染，不再请求页面数据。整页加载、`router.refresh()` 或表单 action 仍会运行 loader。
+
+`clientProps` 接收匹配到的 `params`、原始 `query` 与 `url`。返回 loader 的 `Props`；缓存无法回答时返回 `undefined`，让 Void 运行 loader。Void 在预取与导航期间都可能调用 `clientProps`，请保持轻量且无副作用。
+
+对于 [deferred prop](#deferred-props)，即使是缓存值也要返回 Promise，例如 `Promise.resolve(cached)`。在页面的[客户端 `prefetch`](#预取客户端数据)中发起请求，从缓存读取待处理的 Promise。上下文就绪后 Void 先启动 `prefetch`；首次访问时，`clientProps` 可能在该上下文仍在加载时运行。
+
+`clientProps` 随页面组件一起打包，因此服务端 bundle 也会加载它的导入。浏览器专用代码请放在函数内部。
+
+`clientProps` 提供页面数据时，需要注意以下差异：
+
+- **登录与重定向。** 中间件与 loader 都不运行，因此过期会话或重定向只有在页面自己的数据请求到达服务端时才会暴露。数据客户端收到 `401` 时调用 `router.refresh()`：它会再次运行中间件与 loader，让登录重定向生效。
+- **共享数据。** 布局保留服务端上次渲染页面的[共享数据](/docs/pages-routing/layouts#共享数据)。Void[身份认证客户端](/docs/auth#4-退出登录)登录或退出后，下一次导航会向服务端请求新会话的共享数据。
+- **Head。** `head()` 不运行。上一个页面的 head 会被站点与中间件默认值替换，因此用 [`useHead`](/docs/pages-routing/head#客户端更新) 设置页面标题。
+- **Query。** 在带 [`exposeQuery`](/docs/type-safety#页面查询) 的页面上，`usePageQuery()` 可能返回 loader 校验后的值，也可能返回客户端导航的原始 URL 值。原始值是字符串；重复键则是字符串数组。在使用数字等 schema 特定类型之前先收窄类型。
+- **状态。** 客户端导航没有 HTTP 状态。根据数据客户端返回的内容，渲染页面自己的未找到或错误状态。
+- **服务端应答不同的 URL。** 由浏览器的路由匹配决定：匹配到该页面的每个 URL（包括通过 [`routing.rewrites`](/docs/edge/rewrites#客户端导航) 匹配的）都从 `clientProps` 渲染，即使服务端会用[服务端路由](/docs/server-routing)、`public/` 中的文件或中间件 rewrite 到另一个页面来应答。页面不服务的 URL 返回 `undefined`，尤其是 `[...slug]` 这类 catch-all 页面。浏览器中匹配不到任何页面的 URL 会照常请求页面数据，因此中间件把这类 URL rewrite 到该页面仍然有效。
+- **部署。** 如果新部署移除了页面代码，导航会转而请求服务端，标签页像其他页面一样重载一次。否则标签页保留自己的构建，直到下一次请求页面数据。
+
+滚动恢复、`useNavigation()`、视图过渡与 `useRouter().page` 的行为，与任何一次性完成的导航相同。
+
+### 预取
+
+`c.isPrefetch()` 只在页面被预取时返回 `true`。用它保持预取轻量，例如跳过导航反正会做的慢工作：
+
+```ts
+// pages/reports.server.ts
+import { defineHandler } from 'void';
+
+type Usage = { requests: number };
+
+export const loader = defineHandler(async (c) => {
+  if (c.isPrefetch()) {
+    return { usage: null };
+  }
+  const response = await fetch('https://metrics.example.com/usage');
+  return { usage: (await response.json()) as Usage };
+});
+```
+
+调用 `c.isPrefetch()` 会让预取与导航得到不同结果，因此预取结果不再被复用：访客跟随链接时，导航会再次运行 loader。预取仍会加载页面代码，且该 URL 的重复预取会按 [`cacheFor`](/docs/reference/api/pages) 复用第一次的结果。要让预取数据保留给导航使用，请改用 `c.isClientNavigation()`。
+
+### 缓存
+
+在全局中间件、页面的 loader 或 action，或传给其 `defineHandler()` 的中间件中调用这些方法，且要在 loader 返回之前，不要放在 deferred prop 中。在服务端路由或其他不渲染页面的请求上，它们返回 `false`。Void 在缓存中分别保存结果：
+
+- 配合 [ISR](/docs/edge/revalidation)，整页加载仍从缓存应答。导航到在渲染期间调用过任一方法（包括来自全局中间件）的页面时，每次都会运行 loader。
+- [预渲染](/docs/ssg)页面的 HTML 使用整页加载结果；其页面数据文件使用客户端导航结果并同样应答预取，因此预渲染期间 `c.isPrefetch()` 返回 `false`。
+- `c.isPrefetch()` 会给客户端导航响应加上 `Vary: Purpose`，让 HTTP 缓存区分预取与导航。
+
+`c.isPageRequest()` 对整页加载与客户端导航给出相同结果，因此调用它不会改变页面的缓存方式。
+
+## 预取客户端数据
+
+有些应用把页面数据保存在客户端存储中，例如查询缓存。它们的 loader 往往只返回 URL 所表达的内容，页面在渲染后获取其余数据。要更早发起这些请求，从页面组件导出一个 `prefetch` 函数：
+
+```tsx title="React"
+// pages/people/[username].tsx
+import type { PagePrefetch } from 'void/routes';
+import { queryClient, profileQuery } from '../../src/queries';
+
+export const prefetch: PagePrefetch<'/people/[username]'> = ({ params }) =>
+  queryClient.prefetchQuery(profileQuery(params.username));
+
+export default function ProfilePage() {
+  // 从查询缓存读取资料。
+}
+```
+
+```vue title="Vue"
+<!-- pages/people/[username].vue -->
+<script lang="ts">
+import type { PagePrefetch } from 'void/routes';
+import { queryClient, profileQuery } from '../../src/queries';
+
+export const prefetch: PagePrefetch<'/people/[username]'> = ({ params }) =>
+  queryClient.prefetchQuery(profileQuery(params.username));
+</script>
+
+<script setup lang="ts">
+// 从查询缓存读取资料。
+</script>
+```
+
+```svelte title="Svelte"
+<!-- pages/people/[username].svelte -->
+<script module lang="ts">
+  import type { PagePrefetch } from 'void/routes';
+  import { queryClient, profileQuery } from '../../src/queries';
+
+  export const prefetch: PagePrefetch<'/people/[username]'> = ({ params }) =>
+    queryClient.prefetchQuery(profileQuery(params.username));
+</script>
+
+<script lang="ts">
+  // 从查询缓存读取资料。
+</script>
+```
+
+```tsx title="Solid"
+// pages/people/[username].tsx
+import type { PagePrefetch } from 'void/routes';
+import { queryClient, profileQuery } from '../../src/queries';
+
+export const prefetch: PagePrefetch<'/people/[username]'> = ({ params }) =>
+  queryClient.prefetchQuery(profileQuery(params.username));
+
+export default function ProfilePage() {
+  // 从查询缓存读取资料。
+}
+```
+
+悬停到 `/people/ada` 的链接上时，Void 可以在 loader 之外同时开始获取 Ada 的资料。在 `cacheFor` 时间内跟随链接，访问会复用这份工作；没有近期预取时，请求在访问开始时发起。`router.refresh()` 会连同 loader 再次运行 `prefetch`。
+
+浏览器在请求到达中间件之前匹配 `params`。从 `/~ada` 到 `/people/[username]` 的[已配置 Rewrite](/docs/edge/rewrites#客户端导航)会传入 `{ username: 'ada' }`。如果中间件重定向或 rewrite 到另一个页面，渲染的那个页面会获取自己的数据。
+
+Void 在 loader 请求之外下载页面代码，代码到达后运行 `prefetch`。悬停相比触摸或键盘访问让下载提前起步。
+
+`prefetch` 还会接收 URL 的 `query`、`url` 本身，以及你为应用设置一次的[上下文](/docs/reference/api/pages)。如果缓存需要把结果保留到访问发生，使用[预取信号](/docs/reference/api/pages)释放它。
+
+Void 忽略被拒绝的 Promise，下一次悬停或按下会再次尝试。页面仍需自行获取并展示自己的错误。要判断目标的 `prefetch` 是否已发起请求，调用 [`router.isPrefetched(href)`](/docs/reference/api/pages)。

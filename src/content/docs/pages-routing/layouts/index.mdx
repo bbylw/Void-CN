@@ -100,6 +100,8 @@ export default function Layout(props: { children: JSX.Element }) {
 
 页面渲染时由布局把它包裹起来：在 React、Solid 与 Svelte 中页面组件作为布局的 children 注入，在 Vue 中则作为 slot。嵌套关系是自外向内的——`pages/layout` 包裹 `pages/users/layout`，后者再包裹 `pages/users/[id]` 页面组件。
 
+样式表按相同顺序加载，从最外层布局到页面。当布局与其页面以相同优先级设置同一属性时，页面的规则胜出，整页加载与客户端导航之后都如此。客户端导航会保留已加载的样式表，因此更早页面也导入的样式表仍排在稍后加载的布局之前。
+
 ## 具名布局
 
 具名布局让单个页面可以选用另一条布局，而不必改变 URL 结构。在 `pages/` 下的 `_layouts/` 目录中定义它们：
@@ -178,6 +180,16 @@ Void 会在页面所在目录或其祖先目录中寻找最近的同名 `_layout
 
 `layout` 必须直接从页面导出，取值为字符串字面量或 `false`；计算得到的值与再导出会被忽略并给出警告。
 
+### 根布局如何加载
+
+客户端构建把根 `pages/layout` 作为自己的一个入口加入。随后 Rolldown 把布局导入的内容算作前置加载，而不是按页面拆分；布局内的每个页面都会连同自身一起预加载布局的代码与样式。
+
+客户端仍像加载页面一样加载布局，因此如果布局或其导入的内容在浏览器中加载时抛出，页面会显示你的[错误页](/docs/pages-routing/errors)及其恢复链接。
+
+页面可以通过 `layout = false`、`!name` 布局，或替换根布局的具名布局退出根布局。它不加载该布局，其他页面仍以少量文件拿到布局。当这样的页面导入了根布局也导入的模块或样式表时，构建把二者共享的内容放入独立文件。见[根布局之外的页面](/docs/pages-routing#根布局之外的页面)。
+
+当客户端路由渲染的页面都不使用布局、客户端产物为单个包（`codeSplitting: false`，只取单个入口），或你的配置已有名为 `pages-root-layout` 的客户端入口时，构建会把布局保留为普通懒加载导入。两种情况下错误页行为相同。
+
 ## 共享数据
 
 中间件可以通过 `c.set("shared", {...})` 注入在每个页面上都可用的数据。给 `CloudContextVariables` 做类型扩展之后，`useShared()` 会自动推断出类型：
@@ -213,6 +225,39 @@ export const action = defineHandler(async (c) => {
 ```
 
 如果 action 修改了用户资料，就照上面的做法在那里一并更新共享数据。在下一次页面请求之前，中间件不会再次运行。你也可以用 `c.redirect()` 重定向，从而重新加载页面与共享数据。
+
+### 只对页面加载共享数据
+
+全局中间件默认作用于每个路径，包括服务端路由以及图片、文件与 API 数据请求。要只在展示页面的地方付出查询开销，先检查 [`c.isPageRequest()`](/docs/reference/api/types)。Void 以页面应答时它返回 `true`：整页加载、客户端导航、预取、页面 action，或未找到页面。
+
+布局可以在挂载时一次性读取部分数据，例如侧边栏。客户端导航保留现有布局，因此可以跳过它。`c.isClientNavigation()` 在全局中间件中同样可用。下面这版上面的中间件把 `banner` 与 `sidebar` 加入共享数据及其类型：
+
+```ts
+// middleware/01.auth.ts
+import { defineMiddleware } from 'void';
+import { getUser, type AuthUser } from 'void/auth';
+import { getBanner, getSidebar, type Banner, type Sidebar } from '../src/server/shell';
+
+declare module 'void' {
+  interface CloudContextVariables {
+    shared: { auth: { user: AuthUser | null }; banner: Banner | null; sidebar: Sidebar | null };
+  }
+}
+
+export default defineMiddleware(async (c, next) => {
+  const user = getUser();
+  const page = c.isPageRequest(); // 页面的 loader 或 action，或未找到页面
+  const [banner, sidebar] = await Promise.all([
+    page ? getBanner() : null,
+    // 客户端导航保留现有布局，因此跳过它。
+    page && user && !c.isClientNavigation() ? getSidebar(user.id) : null,
+  ]);
+  c.set('shared', { auth: { user }, banner, sidebar });
+  await next();
+});
+```
+
+客户端导航会替换共享数据，因此之后 `sidebar` 为 `null`。在布局挂载时读取它，并保留在布局的状态中。把数据请求成只服务于本次整页加载即可。见[缓存](/docs/pages-routing/loaders#缓存)。
 
 <Callout type="tip">
   布局在导航过程中保留组件状态，因此放在布局里的滚动容器、展开状态等不会因为切换页面而被重置。

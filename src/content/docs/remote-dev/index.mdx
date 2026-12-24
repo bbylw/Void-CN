@@ -3,49 +3,25 @@ title: 远程开发
 description: 让本地代码连到已部署在你 Void 平台上的项目，包括它的数据库与存储。
 ---
 
-Void 默认通过 [Miniflare](https://miniflare.dev/) 使用本地的 D1、KV 与 R2。远程模式让你用本地代码连接一个已部署到 Void 平台的项目，比如用真实数据做测试，或排查一个问题。
-
-`db.select()`、`env.KV.get()` 这类调用会直接使用已部署的资源，应用代码无需改动。写入会影响真实数据，因此尽可能使用 staging 项目。
+要在 staging 数据上验证一项改动，在本地运行应用，把它的 D1、KV、R2 调用指向已部署的项目。同一个 `db.select()` 现在读取的是 staging 数据库。写入也会落到那里。
 
 ## 前置条件
 
-启用远程模式之前你需要：
-
-1. 用 `void connect <url>` 连上团队的平台，需要时会引导你登录。
-2. 用 `void project link` 关联一个项目，并至少部署一次，让它的资源存在。
+运行 `void connect <平台地址>` 登录，然后 `void project link` 选择 staging 项目。至少部署一次项目，让它的资源存在。
 
 ## 启用远程模式
 
-### 在 `void.config.ts` 中（持久生效）
-
-```json
-{
-  "remote": true
-}
-```
-
 ### 通过环境变量（单次生效）
+
+本次会话带着远程绑定启动开发服务器：
 
 ```bash
 VOID_REMOTE=1 vite dev
 ```
 
-即使 `void.config.ts` 里写了 `"remote": true`，`VOID_REMOTE=0` 也会关闭远程模式。
+### 确认远程模式
 
-## 支持的绑定
-
-| 绑定 | 本地（默认）                   | 远程              |
-| ---- | ------------------------------ | ----------------- |
-| D1   | 通过 Miniflare 使用本地 SQLite | 远程 D1 数据库    |
-| KV   | 本地文件后端的 KV              | 远程 KV namespace |
-| R2   | 本地文件后端的 R2              | 远程 R2 bucket    |
-| AI   | 始终代理                       | 始终代理          |
-
-无论本地还是远程模式，AI 请求都使用你平台账户与额度。没有本地的 AI 模拟器。
-
-## 确认远程模式
-
-开发服务器启动时如果远程模式已生效，会打印：
+写入 staging 之前先查看终端。它会列出使用远程数据的绑定。对于带 D1、KV、R2 的应用，你会看到：
 
 ```text
 [void] Remote bindings active
@@ -54,12 +30,43 @@ VOID_REMOTE=1 vite dev
          STORAGE → remote R2
 ```
 
+如果终端提示已回退到本地绑定，按登录或关联项目的指引操作，然后重启开发服务器。
+
+### 在 `void.config.ts` 中（持久生效）
+
+要每次启动开发服务器都使用已关联的项目，在配置中设置 `remote`：
+
+```ts
+import { defineConfig } from 'void/config';
+
+export default defineConfig({
+  remote: true,
+});
+```
+
+`VOID_REMOTE=0` 在单次会话中切回本地 D1、KV 与 R2。
+
+## 支持的绑定
+
+| 绑定                    | 本地（默认）                   | 远程                           |
+| ----------------------- | ------------------------------ | ------------------------------ |
+| D1                      | 通过 Miniflare 使用本地 SQLite | 远程 D1 数据库                 |
+| KV                      | 本地文件后端的 KV              | 远程 KV namespace              |
+| R2                      | 本地文件后端的 R2              | 远程 R2 bucket                 |
+| AI                      | 始终代理                       | 始终代理                       |
+| [特性开关](/docs/flags) | 没有原生绑定时使用声明的回退值 | 可用时使用已关联项目的开关规则 |
+
+无论本地还是远程模式，AI 请求都使用你平台账户与额度。没有本地的 AI 模拟器。
+
 ## 限制
 
 - **网络延迟：** 每次绑定调用都会发起网络请求，响应可能比本地开发慢。
+- **中间件与兜底路由：** 已部署应用的中间件与路由不会为绑定调用运行，但前提是项目部署已更新。没有更新时，把未登录访客重定向的中间件会导致写入与 D1 查询失败。
 - **R2 分段上传：** 远程模式不支持 `createMultipartUpload()` 与 `resumeMultipartUpload()`。
 - **R2 范围读与条件读：** 远程模式下 `get()` 会忽略以 `range` 或 `onlyIf` 传入的请求头部，直接返回整个对象。例如请求带有 `Range` 或 `If-None-Match` 头部时，`get(key, { range: request.headers, onlyIf: request.headers })` 仍然返回整个对象。当 `range` 或 `onlyIf` 是明确表示字节范围或条件的对象，例如 `{ offset: 0, length: 100 }` 或 `{ etagMatches: etag }` 时，`get()` 会抛错。
 - **R2 条件写：** `put(..., { onlyIf })` 需要更新后的平台与项目部署。前置条件不满足时返回 `null`。
 - **R2 元数据与列举选项：** 自定义元数据、HTTP 元数据，以及带 `delimiter`、`startAfter`、`include` 的 `list()`，都要求更新后的项目部署。没有的话，带这些选项的 `list()` 以及带 `contentType` 之外元数据的 `put()` 会抛错。
+- **KV 元数据：** `put(..., { metadata })` 与 `getWithMetadata()` 需要更新后的项目部署。没有的话，带元数据的 `put()` 会抛错，`getWithMetadata()` 返回 `null` 元数据。
+- **D1 `run()` 返回的行：** 只有在项目部署已更新时，`run()` 才会在 `results` 中返回行（例如 `INSERT ... RETURNING` 的结果）。没有更新时 `results` 为 `undefined`。两种情况下 `all()` 都会返回行。
 - **D1 导出：** 远程模式不支持 `db.dump()`。
 - **D1 批量：** `db.batch()` 需要更新后的平台与项目部署。

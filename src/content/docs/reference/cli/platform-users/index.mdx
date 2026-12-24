@@ -12,22 +12,28 @@ void platform user list [--search <text>] [--page <n>] [--limit <n>]
 void platform user show <id>
 ```
 
-用同一个 ID 变更套餐、停用或恢复账户，或者删除它：
+用同一个 ID 变更平台角色或套餐、让该用户在所有地方登出、停用或恢复账户，或者删除它：
 
 ```sh
+void platform user role <id> <admin|user> [--plan | --yes]
 void platform user plan <id> <plan-id>
+void platform user sign-out <id>
 void platform user suspend <id> [--reason <text>]
 void platform user restore <id>
 void platform user delete <id>
 ```
 
+用 `role` 为已有用户授予或移除 administrator 权限。命令会预览角色变更并请求确认。提升之后，用户可以登录管理后台或运行 `void platform auth login`。移除 administrator 权限会结束该账户已有的后台管理员与 operator 会话；用户仍可使用自己的应用和普通账户会话。
+
+`sign-out` 结束该账户的全部登录会话：浏览器、CLI 登录、已连接应用与 administrator 会话。用户可以再次登录。项目部署凭据继续有效。管理后台在用户页面的 **Sessions** 下有相同操作。
+
 更改用户套餐会更新他们的资源限额，以及其项目的 [AI Gateway 日志默认值](#ai-gateway-日志)。由 administrator 发起的停用会持续生效。该命令每次运行最多更新 100 个项目的 AI 日志设置；如果它报告还有未完成的工作，请重复同一条命令继续。
 
 停用用户会阻断他们的应用、定时任务与队列消费者。停用期间，每条队列消息大约每小时重试一次，每次消耗该队列的一次 retry。retry 用尽后消息会被丢弃：默认 3 次 retry 时约 3 小时后，`maxRetries: 0` 时立即。误停用的账户请尽快恢复，投递会在约一小时内继续。
 
-删除用户也会删除他们的项目资源。
+删除用户也会删除其项目与项目资源。该命令每次最多删除 8 个项目；如果报告还有项目剩余，请重复同一条命令继续。账户在最后一个项目删除后才被删除。
 
-最后一位处于活跃状态的 administrator 无法被删除或停用。预览与实际变更都会强制这条规则，浏览器管理界面也一样。被允许的 administrator 移除会先吊销其 administrator 权限再做资源清理；如果清理失败，权限保持已吊销，部分完成的结果会说明这一点。
+最后一位处于活跃状态的 administrator 无法被删除、停用或降级。预览与实际变更都会强制这条规则，浏览器管理界面也一样。被允许的 administrator 移除会先吊销其 administrator 权限再做资源清理；如果清理失败，权限保持已吊销，部分完成的结果会说明这一点。
 
 ## 项目
 
@@ -36,6 +42,7 @@ void platform user delete <id>
 ```sh
 void platform project list [--user <user-id>] [--search <text>] [--page <n>] [--limit <n>]
 void platform project show <id>
+void platform project audit-log <id> [--page <n>] [--limit <n>]
 void platform project normalize <id> [--plan | --yes]
 void platform project delete <id>
 void platform project owner <project-id> <user-id>
@@ -44,6 +51,8 @@ void platform project browser-rate <project-id> <inherit|0|1|300> [--plan | --ye
 ```
 
 搜索会匹配项目的 slug、ID 或所有者的登录名。`show` 包含资源、域名、最近 10 次部署与最近 20 次构建。`delete` 会删除项目及其资源。
+
+`audit-log` 列出项目的[审计日志](/docs/platform/administration/projects)，最新在前，默认每页 20 条，`--limit` 最多 100。项目删除后该命令仍然有效。
 
 如果部署提示你把项目 normalize，请先完成任何进行中的部署或恢复，然后预览这次修复并应用：
 
@@ -54,9 +63,21 @@ void platform project normalize <id> --yes
 
 项目会用现有的 Cloudflare 资源继续提供服务。如果校验失败，请在重试前检查错误中提到的路由或队列名。如果当前部署缺失，请在升级之前先用先前兼容的 runtime 完成恢复。
 
-`owner` 把项目转移给另一位已注册用户。用 `--plan` 预览；随后交互式执行或带 `--yes` 应用。预览会报告正在进行的任务造成的阻塞，以及将要生效的账户套餐。原所有者会变成项目管理员，已有的项目级 CI 部署凭据会被吊销，已经产生的用量仍记在原所有者名下。
+`owner` 把项目转移给另一位已注册用户。用 `--plan` 预览；随后交互式执行或带 `--yes` 应用。预览会报告阻塞项，例如进行中的任务或新所有者的项目上限，以及将要生效的账户套餐。原所有者会变成项目管理员，已有的项目级 CI 部署凭据会被吊销，已经产生的用量仍记在原所有者名下。
 
 用 `browser-rate` 可以为单个项目覆盖所有者所在套餐的限制：`1` 或 `300` 表示每 10 秒的请求数，`0` 表示不限制，`inherit` 回到套餐的速率。见 [Browser Run 速率](/docs/platform/administration/projects)。
+
+### 已验证区域中的自定义域名
+
+在项目添加你公司区域下的主机名之前要求提供 TXT 记录；对于无法发布该记录的主机名，可以直接批准：
+
+```sh
+void platform custom-domains verified-zones
+void platform custom-domains verified-zones-set <zones|none> [--plan | --yes]
+void platform custom-domains approve <project-id> <hostname> [--plan | --yes]
+```
+
+区域用逗号分隔。`none` 清空列表。见[在公司区域要求 TXT 记录](/docs/platform/installation/domains)。
 
 ### AI Gateway 日志
 
@@ -163,6 +184,8 @@ void platform signup disallow identity <connection-id> <subject>
 ```
 
 连接 ID 由 `void platform config auth list` 显示。Identity subject 精确且区分大小写地匹配；不支持通配符、邮箱推断与账户关联。登录方式自身的域名或分组限制仍须通过，且新被准入的账户是普通用户角色。在「仅邀请/白名单」注册下，空白名单会阻止所有新账户。在「公司审批」注册下，显式授权是在公司规则之外额外放行人员。
+
+条目同时决定谁能保留访问。每次登录时 Void 会重新检查账户：GitHub 条目匹配其 GitHub 用户名或关联的任一 GitHub 登录，邮箱条目匹配其保存的邮箱，identity 条目匹配其关联的任一登录。一旦没有其他条目或公司规则放行，`disallow` 会在该账户下次登录时拒绝它。Void 随后结束其会话，并吊销它创建的项目部署凭据。administrator 不做此检查。`restrict` 与 `disallow` 的预览会在 `refusedAtNextSignIn` 中列出将被拒绝的账户，`show` 列出当前保存规则已经拒绝的账户，例如在开放注册期间加入的账户。见[撤销某人的访问权限](/docs/platform/administration/access#撤销某人的访问权限)。
 
 ## 邀请
 

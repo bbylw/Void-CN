@@ -5,6 +5,42 @@ description: 在 routes/ 中新建一个文件即可添加端点。Void 使用 H
 
 import Callout from '@/components/docs/Callout.astro';
 
+在 `routes/` 中新建文件即可添加端点，并为每个要支持的 HTTP 方法导出一个处理器。Void 使用 [Hono](https://hono.dev) 进行路由与中间件处理。
+
+要在 `/api/hello` 返回 JSON，创建 `routes/api/hello.ts` 并导出 `GET`：
+
+```ts
+// routes/api/hello.ts  →  GET /api/hello
+import { defineHandler } from 'void';
+
+export const GET = defineHandler((c) => {
+  return { message: 'Hello!', timestamp: Date.now() };
+});
+```
+
+要在同一 URL 读取和创建用户，从路由中同时导出 `GET` 与 `POST`：
+
+```ts
+// routes/api/users/index.ts  →  GET + POST /api/users
+import { users } from '@schema';
+import { defineHandler } from 'void';
+import { db } from 'void/db';
+
+export const GET = defineHandler(async () => {
+  return await db.select().from(users);
+});
+
+export const POST = defineHandler(async (c) => {
+  const body = await c.req.json<{ name: string }>();
+  await db.insert(users).values({ name: body.name });
+  return { created: true };
+});
+```
+
+`GET` 处理器也会自动响应 `HEAD` 请求。
+
+使用 D1、PostgreSQL 或 MySQL 的查询参见[数据库](/docs/database)。
+
 ## 路由文件
 
 在 `routes/` 中创建路由处理器，可用扩展名为 `.ts`、`.tsx`、`.js`、`.jsx`、`.mts`、`.mjs`。每个文件会根据它在文件系统中的位置映射到一个 URL 路径：
@@ -19,18 +55,36 @@ import Callout from '@/components/docs/Callout.astro';
     └── [...query].ts  → GET /api/search/*   （catch-all）
 ```
 
-动态段使用方括号：`[id]` 会成为路由参数，`[...slug]` 会成为 catch-all。以 `_` 或 `.` 为前缀的文件或目录会被排除在路由之外；`.well-known` 目录仍然可用，用来存放标准发现端点。像 `(admin)` 这样用括号包裹的目录是路由组，它们帮助整理文件，而不改变 URL。
+动态段使用方括号：`[id]` 会成为路由参数，`[...slug]` 会成为 catch-all。参数也可以在周围保留固定文字，如 `~[username]`。以 `_` 或 `.` 为前缀的文件或目录会被排除在路由之外；`.well-known` 目录仍然可用，用来存放标准发现端点。像 `(admin)` 这样用括号包裹的目录是路由组，它们帮助整理文件，而不改变 URL。
+
+### 参数周围的固定文字
+
+一个段可以把固定文字与一个参数组合在一起。`~[username].ts` 处理 `/~ada`，`username` 为 `"ada"`；`posts/[id].json.ts` 处理 `/posts/42.json`，`id` 为 `"42"`：
+
+```ts
+// routes/posts/[id].json.ts
+import { defineHandler } from 'void/handler';
+
+export const GET = defineHandler((c) => ({ id: c.req.param('id') }));
+```
+
+参数匹配除 `/` 之外的一个或多个字符，因此 `/~` 不匹配 `~[username]`。一个段只能包含一个参数，`[...slug]` 这类 catch-all 必须占据整段。WebSocket 路由只支持整段参数。
 
 ### 重叠的路由
 
-当多条路由重叠时，由最具体的那条处理请求。从左到右逐段比较，静态段优先于参数段，catch-all 路由总是最后匹配：
+当多条路由重叠时，由最具体的那条处理请求。从左到右逐段比较，静态段优先于带固定文字的参数段，后者又优先于普通参数段；catch-all 路由总是最后匹配：
 
 ```text title="routes/"
 ├── users/[id].ts      → 处理 /users/about（users 胜过 [lang]）
 ├── [lang]/about.ts    → 处理 /fr/about（about 胜过 [slug]）
 ├── [lang]/[slug].ts   → 处理 /fr/contact
+├── ~me.ts             → 处理 /~me（~me 胜过 ~[username]）
+├── ~[username].ts     → 处理 /~ada（~[username] 胜过 [id]）
+├── [id].ts            → 处理 /ada
 └── [...path].ts       → 处理其他路由都不匹配的 URL
 ```
+
+两个带固定文字的参数段相比，固定文字更多的那条胜出：`[id].tar.gz` 先于 `[id].gz` 处理 `/backup.tar.gz`。
 
 每种模式只用一个路由文件承接。`[id].ts` 与 `[slug].ts` 匹配的是同一批 URL——给参数换个名字不会改变优先级。
 
@@ -54,40 +108,6 @@ import Callout from '@/components/docs/Callout.astro';
   `.server` 文件，不作用于 `middleware/`、`crons/` 或 `queues/`。`void prepare`
   会为两个环境都生成类型。
 </Callout>
-
-## 导出的方法
-
-每个文件导出具名的 HTTP 方法常量，用来处理特定方法：
-
-```ts title="routes/api/hello.ts"
-import { defineHandler } from 'void';
-
-export const GET = defineHandler((c) => {
-  return { message: 'Hello!', timestamp: Date.now() };
-});
-```
-
-一个文件可以导出多个方法：
-
-```ts title="routes/api/users/index.ts"
-import { defineHandler } from 'void';
-import { db } from 'void/db';
-import { users } from '@schema';
-
-export const GET = defineHandler(async () => {
-  return await db.select().from(users);
-});
-
-export const POST = defineHandler(async (c) => {
-  const body = await c.req.json();
-  await db.insert(users).values({ name: body.name });
-  return { created: true };
-});
-```
-
-使用 D1、PostgreSQL 或 MySQL 的查询参见[数据库](/docs/database)。
-
-`GET` 处理器会自动响应 `HEAD` 请求，因此不需要（也不允许）单独导出 `HEAD`。
 
 ### JSX 处理器
 
@@ -204,6 +224,8 @@ export const addServerTiming = defineMiddleware(async (c, next) => {
 });
 ```
 
+要让一个值在请求剩余部分可用，使用 [request local](/docs/request-state)，或在自己的 [`AsyncLocalStorage`](/docs/request-state) 中运行 `next()`。
+
 任何 `hono/*` 内置中间件、响应助手或第三方 Hono 生态包都可以在 Void 应用中使用。如果你想在应用中从 `hono/*` 导入，请先自行安装 `hono`：
 
 ```bash
@@ -220,7 +242,7 @@ const allowDashboard = cors({ origin: 'https://app.example.com' });
 
 ### 全局中间件
 
-全局中间件会在每个请求上运行。把文件放在 `middleware/` 中，并用数字前缀控制顺序：
+全局中间件默认作用于所有路径。把文件放在 `middleware/` 中，并用数字前缀控制顺序：
 
 ```text title="middleware/"
 ├── 01.logger.ts
@@ -235,6 +257,10 @@ export default defineMiddleware(async (c, next) => {
   await next();
 });
 ```
+
+定时任务、队列批次与 Void 的其他 `/__void` 端点不经过全局中间件或你的路由，因此登录重定向或 catch-all 路由无法响应它们。要记录任务日志或计时，请[在处理器中完成](/docs/jobs)。
+
+开发环境中，Vite 直接服务自己的文件与你的源码模块（如 `/src/main.tsx`），不运行中间件。被路由、重定向或 header 规则覆盖的目录中的源码模块会经过规则；页面、API 路由与其他所有路径的请求同样如此。
 
 用 `basicAuth()` 可以为预览环境加一个临时的站点门禁。Void 保留的 `/__void` 端点仍然可访问，以支持部署与开发工具。凭据通过回调读取：
 
@@ -271,14 +297,17 @@ export default basicAuth({
 ```ts title="middleware/02.account.ts"
 import { defineMiddleware } from 'void';
 import { requireAuth } from 'void/auth';
+import type { MiddlewarePaths } from 'void/routes';
+
+export const paths = ['/account/**'] satisfies MiddlewarePaths;
 
 export default defineMiddleware(async (c, next) => {
-  if (c.req.path === '/account' || c.req.path.startsWith('/account/')) {
-    requireAuth(c);
-  }
+  requireAuth(c);
   await next();
 });
 ```
+
+`/account/**` 覆盖 `/account` 及其下的所有路径。在直连 Cloudflare 的部署上，当每个全局中间件文件都导出 `paths`，且所有模式都不匹配资源目录时，符合条件的带指纹 JavaScript 可以跳过 Worker。
 
 未登录的访客会得到 `401`。如果页面还需要特定权限，请在继续之前检查，并在已登录用户缺少权限时返回 `403`。
 
@@ -334,3 +363,33 @@ export const GET = defineHandler(cors({ origin: 'https://app.example.com' }), (c
 ```
 
 在处理器之前最多可以传入 5 个中间件，每个位置都有完整的类型推断。
+
+## 后台任务
+
+对于响应不需要等待的任务（例如记录审计事件），启动后把 promise 传给 `void` 导出的 `waitUntil()`。响应会立即发出，调用保持存活直到 promise 完成：
+
+```ts
+// routes/api/posts/[id].ts
+import { defineHandler, waitUntil } from 'void';
+import { recordAudit } from '../../../src/audit';
+import { savePost } from '../../../src/posts';
+
+export const PUT = defineHandler(async (c) => {
+  const id = c.req.param('id') ?? '';
+  const { title } = await c.req.json<{ title: string }>();
+  await savePost(id, title);
+  waitUntil(recordAudit('post.updated', { id }));
+  return c.json({ ok: true });
+});
+```
+
+`waitUntil()` 可用于请求期间运行的任何代码：辅助函数、页面 loader、定时任务、队列消费者、WebSocket 钩子或 Durable Object 方法。在请求之外调用会抛错。
+
+- **任务在创建 promise 时启动。** 它与响应体并行运行，而不是在响应体之后。要在写入完成后才启动某件事，先 await 写入，如上例。
+- **失败会被记录**为 `[void] waitUntil() work failed:`，不会到达响应。
+- **限制。** 在 Cloudflare 上，每个入口点都把 promise 交给本次调用自己的 `waitUntil`：Void 应用与框架应用中是请求或任务的 `ctx`，rooms、Durable State 与 Workflow 中是 Durable Object 的 state。响应结束或客户端离开后，Workers 会继续运行该任务 30 秒。在 Node、Bun 与 Deno 目标上，任务运行在服务端进程中；进程退出时仍在运行的任务会丢失。
+- **预渲染。** Void 预渲染自身页面时，`getPrerenderPaths()` 与每个页面中的任务会在构建继续前完成。响应体流式传输期间启动的任务，以及框架预渲染页面（Astro、SvelteKit）中的任务，不会被等待。
+- **测试。** [`testEnv.run()`](/docs/testing) 会等待这些任务完成。
+- **Nuxt、Nitro 与 SvelteKit。** 在服务端路由中从 `void/handler` 导入。
+
+在 Cloudflare 上，`c.executionCtx.waitUntil()` 与来自 `cloudflare:workers` 的 `waitUntil` 仍然有效。在同时运行于 Node 目标或 `testEnv.run()` 之下的代码中，请使用 `void` 导出的版本。

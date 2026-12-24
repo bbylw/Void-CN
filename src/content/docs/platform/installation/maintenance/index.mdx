@@ -5,15 +5,28 @@ description: 恢复、修复、升级或找回一次安装，包括 keychain 或
 
 import Callout from '@/components/docs/Callout.astro';
 
+## 浏览器安装
+
+如果 setup 停止了，用同一个 Cloudflare 登录重新打开 [Void 浏览器安装器](https://void.cloudflare.app/)。你可以在那里恢复，也可以在选择 **Finish** 之前取回恢复文件。
+
+浏览器安装之后要做 CLI 维护，请使用你当初一起下载的环境文件与恢复归档。用 `void connect` 连接就足以部署应用，但修复与升级还需要安装记录。
+
+1. 打开 ZIP 中的 `VOID-DEPLOY-RECOVERY.txt`，安装它指定的 Void CLI 版本。
+2. 按文件说明把安装恢复到一个新的私有目录。配套的 `.env` 文件包含解密它的密钥。两份文件都要放在你的应用项目之外。
+3. 通过 `CLOUDFLARE_API_TOKEN` 提供你自己的 [Cloudflare 管理令牌](/docs/platform/installation/credentials)。安装器的 Cloudflare 授权不在下载文件里。
+4. 运行归档中的状态与预览命令。应用变更之前核对安装名、账户与拟议变更。
+
+保留恢复出的目录和更新后的恢复文件，供后续维护使用。最初的下载文件只反映安装时的平台状态。
+
 ## 恢复、修复与升级
 
 运行 `void platform list`，在名字旁边找到安装的 slug。生命周期命令接受这个 slug、一个安装 ID，或一个已保存的连接 ID。只配置了一个安装时可以省略选择器。有多个安装时，交互式选一个，或在 CI 中传入它的 slug 或 ID。
 
 ### 恢复一次安装
 
-如果 setup 停止或失败，从已保存的进度继续：
+如果 CLI 安装停止或失败，从已保存的进度继续：
 
-```sh
+```bash
 void platform install --resume --name <id>
 ```
 
@@ -21,13 +34,63 @@ void platform install --resume --name <id>
 
 ### Cloudflare Access 挡住了健康检查
 
-如果安装报出 **Default-Deny (error 1050)**，说明 Cloudflare 在 HTTP 健康检查到达 Void 之前就拦截了它。这与部署 Worker 所用的 API 令牌是两回事。
+如果看到 "Waiting for Cloudflare Access rules to propagate…"，请让安装器保持运行。当 Access 返回 **Default-Deny (error 1050)** 时，Void 每两秒重试一次，认证 setup、应用访问 setup 与每次健康检查各自最多重试 30 次。
+
+如果错误仍然存在，检查 Access 应用是否覆盖了被挡住的主机名，然后[恢复安装](#恢复一次安装)。
+
+平台接受应用访问配置后，Void 会每秒检查一次就绪状态，最多检查十次。这些检查不会重置 Access 重试上限。
 
 请保留企业保护，不要关掉它。自动的 Access setup 会把它那份受限范围的凭据，连同安装的加密恢复材料一起保存。对于一道已有的准入门，请确认它的服务策略允许安装令牌通过，并且该应用覆盖了打印出的 API 与 proxy origin。Cloudflare 管理 API 令牌无法为一个受 Access 保护的 HTTP 请求做认证。
 
-在自动 setup 的情况下，resume 还会在保留的 dispatch 健康主机名上创建或校验一条仅限 `/health` 及其下路径的 Access 例外。Void 在该端点上仍然要求它私有的探测令牌；不带该令牌的请求无法到达任何应用。这样安装既能检查路由，又让员工保护与账户级 Default-Deny 保持启用。它不会为某个 Worker 整体或为已部署的应用绕过 Access。
+在自动 setup 的情况下，resume 还会在保留的 dispatch 健康主机名上创建或校验一条仅限 `/health` 及其下路径的 Access 例外。Void 在该端点上仍然要求它私有的探测令牌；不带该令牌的请求无法到达任何应用。这样安装既能检查路由，又让员工保护与账户级 Default-Deny 保持启用。它不会为某个 Worker 整体或为已部署的应用绕过 Access。当安装器同时搭建应用访问时，[项目 Zero Trust](/docs/platform/administration/zero-trust) 通常会在其共享应用上开放 `/health`。当账户级 Default-Deny 覆盖 dispatch 时，安装器则把这条精确的公开路径例外放在一个专用应用上。即使项目 Zero Trust 被禁用，它也仍然保留。
 
 对于外部提供的凭据，请把 `VOID_ACCESS_CREDENTIALS` 从密钥管理器设为一个对象，以每个确切的 API/proxy origin 为键，每条中包含 `CF_ACCESS_CLIENT_ID` 与 `CF_ACCESS_CLIENT_SECRET`。然后重跑 `void platform install --resume --name <id>`。Void 会保留已保存的资源，若这道门仍然拒绝它的检查就停止。账户级 Default-Deny 与已部署应用的策略仍然由你负责。
+
+### 带 Default-Deny 的账户
+
+当账户的 Zero Trust 组织使用 Default-Deny 时，Cloudflare 会用 error 1050 挡住每个没有 Access 应用的主机名，包括 `workers.dev` 主机名。在被豁免于 Default-Deny 的 zone 中的主机名不受影响。
+
+对于没有 Cloudflare Access 保护的平台，`void platform install` 会为每个被挡住的平台主机名（API、proxy，以及启用邮件时的 email gateway）创建一个公开 Access 应用。每个应用只覆盖该主机名，并只有一条面向 Everyone 的 Bypass 策略。Void 自己的登录与令牌仍然保护这些主机名。如果某个主机名上已有 Access 应用（书签或 SaaS 应用不算），Void 会跳过它；`void platform uninstall` 会移除它创建的那些应用。
+
+Void 用应用访问令牌创建这些应用。该令牌在承载账户中需要 **Access: Apps and Policies Edit** 与 **Access: Organizations, Identity Providers, and Groups Read**。安装器会交互式索取它；脚本中设置 `VOID_PLATFORM_APP_ACCESS_TOKEN`。缺少它时，安装会在开通资源之前停止，并指名被挡住的主机名。
+
+如果一次升级新增了平台主机名（例如把 API 迁到域名），而 Default-Deny 会挡住该主机名，升级会在改动之前停止。设置 `VOID_PLATFORM_APP_ACCESS_TOKEN` 并重跑升级，让 Void 创建应用；或者为该主机名自行创建一个带 **Action → Bypass**、**Include → Everyone** 策略的自托管 Access 应用，然后重跑。
+
+迁移平台主机名的升级会保留旧主机名的公开应用，因为在切换之前客户端仍使用旧主机名。下一次升级会在确认它仍然只覆盖该主机名、只有那一条 Bypass 策略后移除它。移除它需要 `VOID_PLATFORM_APP_ACCESS_TOKEN` 或 Void 保存的应用访问管理令牌。两者都没有时，升级会继续并列出待移除的应用；设置该变量后重跑升级即可移除。如果有人改动过该应用，每个可以移除它的升级都会停止，直到你删除它或恢复它。
+
+启用了 Access 保护的平台使用企业的 Access 应用，因此 Void 不会为它们添加 Bypass 应用。Cloudflare 允许每个主机名只有一个 Access 应用，因此当 `void platform config auth protection enable` 创建保护应用时，它会先移除 Void 为 API 与 proxy 创建的 Bypass 应用。如果 Cloudflare 拒绝了新应用，Void 会为仍未覆盖的主机名恢复公开应用。在这些 Bypass 应用仍然存在时，用已有应用启用保护会停止。
+
+#### 恢复被中断的保护 setup
+
+如果 Cloudflare 拒绝了创建请求且 Void 恢复了公开应用，先修正所报出的错误，再重跑原来的启用命令。
+
+如果创建请求被中断且结果不确定，在 Cloudflare Zero Trust 中检查保护应用。当恰好有一个应用使用记录在案的名字时，核对它的目标与策略，然后重跑原来的启用命令，Void 会继续使用该应用。如果没有匹配的应用，按下面的方式改用企业管理的应用完成。
+
+命令的 `replacedPublicAccessHostnames` 输出列出本次运行替换掉的主机名。重试时该列表为空，可能意味着更早的一次尝试已经替换过公开应用。
+
+在对受保护的 API 运行 Void 之前，请在安装工作站上通过企业 Access 登录。把 `VOID_ACCESS_ORIGIN` 设为 API origin，把 `CF_ACCESS_TOKEN` 设为来自 `cloudflared access token --app=<api-origin>` 的人工 JWT。保护变更还需要你的 Void operator 会话。
+
+要临时恢复服务，为每个此前公开、现在未被覆盖的主机名创建一个自托管 Bypass 应用。这些手动替换的应用有新的 ID；在 create 模式重试时，Void 会保留它们。
+
+要用企业管理的应用完成：
+
+1. 在 Cloudflare 中为保护计划中的所有 origin 配置一个自托管应用，包括 API、proxy 与已配置的 dashboard。在把每个主机名分配给企业应用之前，立即把它从临时 Bypass 应用中释放出来。主机名未分配期间会有短暂中断，请提前规划。
+2. 选择企业的身份提供方与策略。添加一条 **Service Auth** 策略，准入供 Void 检查使用的具体服务令牌。通过下面单独的环境变量提供它的 client ID 与 secret。
+3. 把下面内容保存为 `access-existing.json`，替换示例 ID，然后运行 `void platform config auth protection enable --installation <id> --file access-existing.json`。即使此前的创建仍在待处理中，该文件也会选用已有应用。
+
+```json
+{
+  "mode": "existing",
+  "identityProviderIds": ["your-company-identity-provider-id"],
+  "policyIds": ["your-company-allow-policy-id"],
+  "protectionApplicationId": "your-protection-application-id",
+  "serviceToken": {
+    "id": "your-service-token-id",
+    "clientIdEnv": "VOID_PROBE_CLIENT_ID",
+    "clientSecretEnv": "VOID_PROBE_CLIENT_SECRET"
+  }
+}
+```
 
 ### 管理员 setup 码过期
 
@@ -50,12 +113,12 @@ void platform install --resume --name <id>
 
 要修改登录设置，请在当初安装平台的那台电脑上运行 repair：
 
-```sh
+```bash
 void platform repair <id>
 void platform repair <id> --auth-config <path>
 ```
 
-交互式 repair 会询问是否修改登录设置，并把已保存的值填好备用；client secret 留空即保持不变。`--auth-config` 接受一个符合[安装格式](/docs/platform/installation/setup)的文件，也是修改 OIDC 允许组的唯一途径。登录方式与 Access 保护都保持安装时的状态。Repair 会打印新的 setup 码与回调 URL。
+交互式 repair 会询问是否修改登录设置，并把已保存的值填好备用；client secret 留空即保持不变。`--auth-config` 接受一个符合[安装格式](/docs/platform/installation/cli)的文件，也是修改 OIDC 允许组的唯一途径。登录方式与 Access 保护都保持安装时的状态。Repair 会打印新的 setup 码与回调 URL。
 
 仅用 GitHub 的安装会用它安装设置里的那个 GitHub OAuth App 登录。要替换它的 client ID 与 secret，请在运行 `void platform repair <id>` 时设置 `VOID_PLATFORM_GITHUB_CLIENT_ID` 与 `VOID_PLATFORM_GITHUB_CLIENT_SECRET`。
 
@@ -63,7 +126,7 @@ void platform repair <id> --auth-config <path>
 
 先预览哪些东西需要修复，再应用：
 
-```sh
+```bash
 void platform repair [id] --plan
 void platform repair [id]
 ```
@@ -78,7 +141,7 @@ Repair 会重建安装器名下缺失的基础设施。它不会还原 PostgreSQ
 
 用已安装 CLI 自带的运行时来升级：
 
-```sh
+```bash
 void platform upgrade [id] --plan
 void platform upgrade [id]
 ```
@@ -86,6 +149,8 @@ void platform upgrade [id]
 升级会校验运行时、应用支持的待处理迁移、部署 Worker 并检查它们的健康状况。已有的 Worker secret 会被保留。
 
 install、upgrade 与 repair 还会发布已保存的 [AI Gateway 日志](/docs/reference/cli/platform-users)设置。受影响的项目随后大约 2 分钟内可能显示 `pending`，包括那些回到 `inherit` 的项目。用 `void platform project show <project-id>` 查看进度。
+
+队列消费者受方案的 CPU 与子请求限额约束。从尚未应用这些限额的版本升级后，先运行 `void platform system backfill-queue-tokens --plan`，再去掉 `--plan` 运行，并带上 `--cursor` 重复，直到结果为 `complete`。在此之前，每个既有队列会在其项目下次部署或方案变更时获得限额。
 
 如果升级报告权限错误，请查找其中的凭据名称。Void 会在开始前检查对 Cloudflare 账户、Worker 与既有 R2 bucket 的访问权限，并一次性列出缺失的权限。
 
@@ -100,6 +165,19 @@ install、upgrade 与 repair 还会发布已保存的 [AI Gateway 日志](/docs/
 
 首次安装安全扫描调度器的升级会在 Cloudflare 创建其 Durable Object 类时暂停流量。如果升级在该步骤之后停止，请用同一个运行时继续。Cloudflare 已无法再激活缺少该类的旧版 API Worker。
 
+#### 升级到不透明令牌
+
+首个采用[随机平台令牌](/docs/platform/administration/access)的版本会改变人工与 CI 的登录方式：
+
+- **所有人需要再登录一次。** [登录会话](/docs/platform/administration/access)之前的登录会失效。上一个版本的登录在过期前继续有效，最长可达 30 天。
+- **CI 继续部署。** 既有项目令牌在过期前继续有效，期限 90 天内。在此之前用 `void project token renew <id>` 逐个替换。
+- **CLI 必须为 0.7.10 或更高版本。** 平台会拒绝更旧的版本。
+- **升级需要 JWT 签名密钥。** proxy Worker 不再接收它；升级改为从它派生 proxy 的密钥。在安装平台的那台机器上，Void 从恢复数据读取该密钥；在其他机器上，设置 `VOID_PLATFORM_JWT_SECRET`。
+- **登录 cookie 改用 `__Host-` 前缀。** 用户需要再登录一次用户 dashboard，正在连接应用过程中的人也需要再次登录。上一个版本的管理员 dashboard 会话会保留。应用无法设置带前缀的 cookie，因此与平台共享父域名的应用无法把访客登录到另一个账户。参见[共享域名](/docs/platform/installation/domains)。
+- **回滚在这个版本处停止。** `void platform rollback` 会拒绝早于它的运行时，那些版本无法读取升级之后签发的令牌。
+- **先升级平台，再做恢复或保护变更。** 当前 CLI 用较早运行时不接受的密钥为 `void platform recover` 与 Access 保护变更签名。较早的 CLI 仍然可以对这个版本工作。
+- **GitHub 用户名授权变为账户授权。** 升级会把注册允许名单中每个写明 GitHub 用户名的条目，替换为持有该用户名的账户对应的[身份条目](/docs/platform/administration/access)。GitHub 无法解析的用户名（例如改名后，或限流耗尽时）保留授权，下次升级再试。`void platform status --check` 会列出仍残留的条目。
+
 <Callout type="info" title="迁移安全性、凭据轮换与回滚">
 
 要更新运行时 Cloudflare 令牌、已启用 GitHub 登录时的 GitHub OAuth 凭据，或 R2 凭据，请在运行 `upgrade` 或 `repair` 时提供它们的 `VOID_PLATFORM_*` 环境变量。只有你实际提供的值会替换线上凭据。来自旧工作站的恢复数据不会覆盖它们，升级也会保留线上的签名密钥与完整的项目加密密钥环。请把当前凭据保存在密钥管理器里，这样它们在 repair 重建某个缺失的 Worker 时同样能用来恢复。
@@ -110,14 +188,24 @@ install、upgrade 与 repair 还会发布已保存的 [AI Gateway 日志](/docs/
 
 升级成功后，你可以在不回退迁移的情况下还原到一个声明兼容的较早运行时：
 
-```sh
+```bash
 void platform rollback [id] --runtime /path/to/earlier/runtime --plan
 void platform rollback [id] --runtime /path/to/earlier/runtime
 ```
 
 请使用 Void CLI 1.13 或更高版本来管理运行时代码包含托管 Workflows 的安装。一旦某个安装拥有 Workflow 资源，或在其计划目录中保存了 Workflow 限额，请选择支持托管 Workflows 的回滚运行时。
 
+同样，一旦某个方案设置了[项目限额](/docs/platform/administration/plans)或[资源限额](/docs/platform/administration/plans)的非默认值（例如在 `standard` 的副本上），Void 会拒绝早于这些限额的回滚运行时，那些版本无法读取计划目录。拒绝信息会列出每个这类限额及其方案默认值：内置 `standard` 方案为 20，其他方案（包括 `standard` 的副本）为 0。请选择较新的运行时，或先用 `void platform config plans set <plan-id> --file <file>` 把每个限额改回默认值；内置方案也可以用 `void platform config plans reset <plan-id>` 重置。
+
+早于按项目划分 Sandbox 控制器的版本，只在创建它的部署存活期间授权 Sandbox 控制器。回滚到这类版本后，近期部署共享项目控制器的应用会收到 `SandboxUnavailableError`，直到再次部署。它每小时一次的清理还会删除那个共享控制器，停掉项目正在运行的 Sandbox，并忘掉每个 `snapshotOnIdle` Sandbox 从哪个快照恢复。这些快照在过期（30 天后）或被删除前仍计入项目的快照限额。再次升级后，这类应用的下一次部署会重建控制器。
+
+更早的版本还会在每次部署时把 [WebSocket 房间](/docs/websockets)置空。回滚到这类版本后，应用会保留房间数据，直到再次部署；那次部署会把房间置空并把数据搁置一旁。再次升级后，下一次部署会恢复使用这些数据。
+
 请保留较早的运行时文件以备回滚。如果当前安装的版本是自定义构建，还要用 `--from-runtime /path/to/current/runtime` 一并传入它的文件。Void 会检查较早的版本能否在你的当前数据库上运行，并拒绝不兼容的回滚。之后的 `upgrade` 可以再次向前。自定义构建的相关做法见[平台开发](https://github.com/voidzero-dev/void/blob/main/platform/meta/development/runtime.md#deploying-your-runtime)。
+
+一旦某个安装运行的版本其 dispatch 会删除所有伪造的 `Void-` 头部，Void 会拒绝回滚或 `upgrade --runtime` 到早于它的运行时。此后部署的项目依赖 dispatch 删除这些头部，较旧的 dispatch 会让伪造头部到达它们。参见 [HTTP 头部](/docs/reference/headers)。请改用 `void platform upgrade` 向前升级。
+
+这条限制只在所有管理该安装的人都使用知晓它的 Void CLI 时才成立。在升级到该版本之前，请先更新每台管理该安装的机器与每个 CI 作业上的 CLI。较旧的 CLI 允许这类回滚，而且在保存安装状态时会丢弃该版本记录。之后当前 CLI 仍然会拒绝回滚，因为它还会检查已安装的运行时，但不再拒绝 `upgrade --runtime` 到更早的运行时。
 
 升级到更高版本后，不要回退到 0.26.0 或更早版本。Void 不会拒绝这种回滚，但那些版本会拒绝后续版本发放给你应用的凭据。自升级以来被部署或轮换过的每个项目，都会失去 AI、邮件、ISR 重新校验、远程 D1、KV、R2 与预渲染，直到你再次升级。如果你已经回退到那么早，请再次升级，然后运行 `void platform system rotate-proxy-tokens --all --yes`，并用 `--plan` 检查，直到没有 pending 也没有 failed。
 
@@ -132,9 +220,9 @@ void platform rollback [id] --runtime /path/to/earlier/runtime
 
 ### 变更运行时日志
 
-用一次升级在[完整与最小化运行时日志](/docs/platform/installation/setup)之间切换已安装的平台：
+用一次升级在[完整与最小化运行时日志](/docs/platform/installation/cli)之间切换已安装的平台：
 
-```sh
+```bash
 void platform upgrade [id] --runtime-logs minimal
 void platform upgrade [id] --runtime-logs full
 ```
@@ -171,13 +259,21 @@ void platform upgrade [id] --runtime-logs full
 
 用 `discover` 恢复管理员本机的安装记录：
 
-```sh
+```bash
 void platform discover --account <account-id> --installation <id-or-name>
 ```
 
 Discovery 在校验这些资源确实属于你的平台之后，重建本地的安装记录。它对被中断或被禁用的安装同样有效。如果基础设施缺失，请在 discovery 之后运行 `void platform repair [id]`。如果无法验证归属，该命令会在不改动任何资源的情况下停止。
 
-Discovery 之后，请提供 `VOID_PLATFORM_DATABASE_URL`，用于迁移以及协调管理员命令。对于会保留每个已部署 Worker 的升级，你不需要重新输入其他密钥。对于一个启用了邮件、但加密恢复文件已丢失的安装，请恢复 `VOID_PLATFORM_EMAIL_SIGNING_SECRET`；只重建 email gateway 只需要这把密钥，不需要 Cloudflare 运行时令牌或 JWT 签名密钥。重建 API 或 proxy 时，若启用了邮件，除常规密钥外同样需要这把邮件密钥。重建 API 需要通过 `VOID_PLATFORM_*` 变量提供它原始的运行时令牌（`VOID_PLATFORM_RUNTIME_CLOUDFLARE_API_TOKEN`）、R2、JWT 与项目加密值；仅用 GitHub 的安装还需要它原始的 GitHub OAuth 值。重建 proxy 需要运行时令牌与 JWT 签名密钥。Cloudflare 无法返回这些值，所以请把它们保存在组织的密钥管理器里。
+Discovery 之后，设置 `VOID_PLATFORM_DATABASE_URL`，用于迁移以及协调管理员命令。保留所有已部署 Worker 的升级可以沿用它们既有的 secret。如果需要重建某个缺失的 Worker，从密钥管理器恢复它的原始凭据：
+
+| 缺失的 Worker | 要恢复的凭据                                                                                                                                    |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| API           | 运行时令牌（`VOID_PLATFORM_RUNTIME_CLOUDFLARE_API_TOKEN`）、R2 凭据、JWT 签名密钥与项目加密密钥。仅用 GitHub 的安装还需包含 GitHub OAuth 凭据。 |
+| Proxy         | 运行时令牌与 JWT 签名密钥。                                                                                                                     |
+| Email gateway | 邮件签名密钥（`VOID_PLATFORM_EMAIL_SIGNING_SECRET`）。                                                                                          |
+
+对于一个启用了邮件、但加密恢复文件已丢失的安装，重建 API 或 proxy 时还要提供邮件签名密钥。Cloudflare 无法替你找回这些 secret。
 
 如果你没有轮换过项目加密密钥，用 `VOID_PLATFORM_PROJECT_SECRET_KEY` 还原它。轮换过之后，请用 `VOID_PLATFORM_PROJECT_SECRET_KEYS_JSON` 提供全部保留的密钥，并用 `VOID_PLATFORM_PROJECT_SECRET_ACTIVE_KEY_VERSION` 提供生效密钥的名字。解密既有项目 secret 所需的旧密钥要保留下来。这些值用于重建一个缺失的 API Worker；在一次普通升级中它们不会替换线上密钥。请从密钥管理器提供它们。
 
@@ -198,7 +294,9 @@ Discovery 之后，请提供 `VOID_PLATFORM_DATABASE_URL`，用于迁移以及�
 
 ### 本地状态存放在哪里
 
-安装记录位于 `~/.void/platforms/`。凭据另外存放在加密的恢复文件中，而加密密钥保存在操作系统的 keychain 里。请在你自己的密码管理器中保留原始密钥，以便在另一台机器上恢复。Void 生成的签名与加密密钥只存在于这些文件中；要自己留一份，请在[安装时提供它们](/docs/platform/installation/credentials)。
+默认情况下，CLI 把安装记录存放在 `~/.void/platforms/`。对于[恢复出的浏览器安装](#浏览器安装)，使用 `VOID_PLATFORM_REGISTRY_DIR` 指定的目录。
+
+交互式 CLI 安装把凭据存放在加密的恢复文件中，而加密密钥保存在操作系统的 keychain 里。请在你自己的密码管理器中保留原始密钥，以便在另一台机器上恢复。CLI 生成的签名与加密密钥只存在于这些文件中；要自己留一份，请在[安装时提供它们](/docs/platform/installation/credentials)。
 
 如果 keychain 不可用，Void 会在写入任何 secret 之前停止。无人值守环境可以提供 `VOID_PLATFORM_RECOVERY_KEY`：一个来自密钥管理器的、规范的 base64 编码 32 字节密钥。只有在每个原始凭据都仍可从受保护的 CI secret 中取得时——包括 `VOID_PLATFORM_JWT_SECRET`、启用邮件时的 `VOID_PLATFORM_EMAIL_SIGNING_SECRET`，以及原始的 `VOID_PLATFORM_PROJECT_SECRET_KEY` 或完整的轮换后密钥环加生效版本名——临时 CI runner 才可以每次运行都用一把新的恢复加密密钥。
 

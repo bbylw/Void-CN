@@ -5,7 +5,9 @@ description: 登录管理后台，创建第一位管理员，并控制谁能访�
 
 ## 登录
 
-浏览器管理后台的地址是 `<API URL>/admin`，打开后用安装时选定的管理员登录方式登入。在全新的安装上，按打印出来的管理员设置指引创建第一个管理员用户。你不需要先创建应用，也不需要先通过 CLI 登录。
+浏览器管理后台的地址是 `<API URL>/admin`，打开后用安装时选定的管理员登录方式登入。你可以在创建应用或连接 CLI 之前先完成这一步。
+
+在 Void 浏览器安装器中创建第一位管理员时，复制一次性代码，选择 **Open admin dashboard**。输入代码并通过 Cloudflare Access 登录。CLI 安装则按 [CLI 打印出的指引](/docs/platform/installation/cli#完成安装) 操作。
 
 先连接平台的 API 地址，再以管理员身份登录：
 
@@ -57,11 +59,13 @@ void platform config auth recover company --installation <id> --file recovery.js
 
 如果使用 `--yes`，还要在文件里用精确的 `issuer` 与 `subject` 固定 `expectedIdentity`。一次成功的浏览器登录仍然是必需的。用 `--plan` 可以在开始恢复之前预览受影响的管理员与连接。
 
+如果某个登录方式被公司注册规则所信任，而替代方式去掉了该方式原有的限制（例如 OIDC 登录所属的分组），恢复流程会拒绝用这个替代方式替换它。若无法保留该限制，可以在同一步骤里把注册关闭：在文件中加入 `"admission": {"mode": "restricted"}`。恢复之后，在你修改注册规则之前，只有被邀请或在允许名单中的人可以加入。恢复流程不能主动开放注册。
+
 ## 给用户开通访问权限
 
 在管理后台打开 **Settings**，或运行 `void platform config auth`，来添加、测试、启用或禁用登录方式。Access 防护与登录方式是相互独立的设置。测试提供方时，它会先显示通过认证得到的账户，再由你显式关联或启用该配置。
 
-安装之后要更换公司身份这道关卡，请使用当初安装时的那台机器及其保存的恢复凭据：
+要更换公司身份这道关卡，请使用保存着安装记录与恢复凭据的那台电脑。浏览器安装需要先[恢复下载的文件](/docs/platform/installation/maintenance)。
 
 ```sh
 void platform config auth protection show
@@ -71,9 +75,24 @@ void platform config auth protection disable --installation <id>
 
 启用时可以选择新建应用或连接到已有应用。它会检查每一个 API、代理以及已配置的后台 origin，并要求公司用户登录。更改防护会结束所有当前的人类会话，之后需要重新登录。在移除用于公司注册的关卡之前，先另选一条已验证的公司规则或受限注册。移除防护后，Cloudflare 上的应用会保留下来，由你有意识地清理。禁用 Access 登录方式并不会移除这道关卡。
 
+在启用了 [Access Default-Deny](/docs/platform/installation/maintenance) 的账户中，启用防护会移除 Void 为 API 与代理创建的公开 Access 应用；在 Void 中禁用防护则会保留公司 Access 应用不动。要重新把 API 与代理设为公开，请先在 Cloudflare 里准备一条面向 Everyone 的 Bypass 策略，并安排一次短暂中断。每次从公司应用中释放一个主机名，随即用准备好的策略为该主机名创建一个自托管 Access 应用。这两步之间，Cloudflare 会以错误 1050 拦截该主机名。只有当公司应用剩余的全部目标都可以释放时，再删除该公司应用。
+
 用户可以用 `void account link <connection-id>`，或在可选的后台里通过 **Account**，为已有账户添加另一个已启用的登录方式。如果提示要求，请先重新登录，然后用额外的提供方认证并确认所显示的身份。仅凭邮箱地址相同不会关联账户。
 
 在管理后台打开 **People → Access** 来选择谁能加入、邀请成员、管理单个的注册许可。选择**公司批准或逐个批准的用户**后，符合你配置的公司规则的人会自动创建账户，同时仍允许显式的邀请与允许名单授权。在任何人才抵达登录页之前，平台边缘的公司防护依然生效。
+
+公司规则只在某个登录方式限制了可登录人群时才会信任它：Cloudflare Access 防护、Cloudflare Access 登录、限定到你 Workspace 域名的 Google，或带必填分组的 OIDC 登录。GitHub、不受限的 Google，以及不带分组的 OIDC 都不符合要求。OIDC 接受任意 HTTPS issuer，包括任何人都能创建账户的公开 issuer，因此分组才是把它限制在你公司范围内的依据。请选用身份提供方管理员可控的分组，而不是成员可以自行加入的分组。例如，要信任一个 `company` OIDC 登录，要求其 `employees` 分组：
+
+```sh
+void platform config auth configure company
+void platform config auth enable company
+```
+
+被问到允许的分组时输入 `employees`。启用该改动时会要求你登录一次以完成测试。
+
+如果一条公司策略信任了不受限的方式，Void 会拒绝这条策略，除非该策略同时准入经 Access 防护批准的所有人，无论他们使用哪种登录方式。如果平台在这项检查出现之前就保存了这样的策略，已有账户的人仍可通过该方式继续登录。通过该方式的新账户会被拒绝，除非你邀请或加入了允许名单，或 Access 公司注册准入了他们。**People → Access** 会显示一条指明该方式的通知，并附一条通往其设置的链接，在那里添加分组。
+
+Void 只在准入条件发生变化时才重新检查这类策略：保存了另一条注册规则，或规则所信任的方式失去了它的分组或 Workspace 域名。升级、续期 setup 码、恢复以及其他改动照常生效。要修复策略，按上面的方式补上分组，或保存一条不再信任该方式的注册规则。
 
 当选定邀请/允许名单注册时，把同事的 GitHub 登录加入允许名单，就能让他用 GitHub 加入：
 
@@ -118,6 +137,46 @@ void platform invitation list
 相关账户被删除后，邀请记录依然保留。当某个账户的登录方式已不存在时，记录中保存的操作者 ID 仍然可见。
 
 `void platform signup open` 允许任何人注册。每个注册者都能在你的应用域名上部署应用，因此在放开注册之前，请先了解这些应用如何[共享 cookie](/docs/platform/installation/domains)。用 `void platform signup restrict` 可重新要求匹配允许名单。撤销一条允许项只影响之后的注册，不会停用已有的账户。
+
+### 撤销某人的访问权限
+
+在邀请/允许名单或公司注册模式下，决定谁能继续保留访问权限的规则，与决定谁可以加入的规则是同一套。Void 每次登录时都会重新检查账户，无论使用哪种登录方式。只要还有任何条件准入它，账户就可以继续登录：
+
+| 准入账户的条件  | 匹配对象                                                              |
+| --------------- | --------------------------------------------------------------------- |
+| 邮箱条目或邀请  | 账户上保存的邮箱                                                      |
+| GitHub 条目     | 账户的 GitHub 用户名，或与其关联的任一 GitHub 登录的用户名            |
+| 身份条目        | 与账户关联的任一登录方式                                              |
+| 公司登录        | 策略所信任方式的关联登录，且通过该方式要求的分组或 Workspace 域名校验 |
+| Access 公司注册 | 所有账户，前提是 Access 防护处于开启状态                              |
+
+因此，按 GitHub 用户名获准的人，通过关联的 Google 登录时仍保留访问权限。在本次版本之前关联的 GitHub 登录，在下次使用之前不会保存用户名。
+
+GitHub 用户名可以被改名后由他人重新注册，因此每次 `void platform upgrade` 都会把每条用户名条目（包括上次升级之后新增的）替换为持有该用户名的 GitHub 账户对应的身份条目。`void platform status --check` 会列出无法转换的条目。要手动转换一条，先用 `gh api users/<login> --jq .id` 查出账户 ID，再运行 `void platform signup allow identity github <id>` 和 `void platform signup disallow github <login>`。
+
+公司登录只为它本身承载的登录背书。如果账户没有其他授权，通过另一种登录方式会被拒绝，并提示改用公司登录；此时不会撤销任何已有授权。离开必填分组的人，下次通过公司登录时会被拒绝。当再没有任何条件准入账户时，Void 拒绝该登录并结束账户的全部会话，包括 CLI 登录与关联应用访问。该账户创建的项目部署令牌也会一并撤销。
+
+在保存一条会拒绝现有账户的策略改动、或移除某项授权之前，Access 页面会列出这些账户并要求确认。如果受影响账户在保存前发生变化，Void 会要求你复查更新后的列表。`void platform signup restrict`、`disallow` 和 `config auth admission` 的预览也会列出它们。已被保存规则拒绝的账户（例如开放注册期间加入的账户），在获得某项授权或被移除之前，会一直列在 Access 页面顶部以及 `void platform signup show` 中。关联到受信任公司登录的账户不在此列，因为只有下次登录时才能看出它是否仍在必填分组内。
+
+检查发生在登录时，因此已有的会话在再次登录或过期之前会继续有效。要立即结束这些会话，可以用 [`void platform user sign-out <id>`](/docs/reference/cli/platform-users) 或管理后台该用户页面上的 **Sessions** 在所有端登出。登出后，其创建的项目部署令牌仍然有效。要彻底切断某人，可以[停用账户](/docs/reference/cli/platform-users)，停用后这些令牌也会被拒绝；也可以让项目所有者用 [`void project token revoke`](/docs/reference/cli/project) 逐一吊销令牌。管理员不会被再次检查。如需变更管理员的角色，请先在 **People** 中修改。
+
+### 会话时长
+
+全新安装的登录会话有效期为 7 天。仅使用 GitHub 的安装，在你用 `void platform config auth initialize` 初始化其认证设置后，同样为 7 天。原本已有认证设置的安装保留保存下来的时长；除非你修改过，默认是 30 天。用下面的命令修改：
+
+```sh
+void platform config auth session --lifetime 12h
+```
+
+时长范围为 5 分钟到 30 天，作用于改动之后发起的会话。用户可以用 `void account logout --everywhere`，或在可选后台的 **Account** 下选择 **Sign out everywhere**，结束自己的全部会话。
+
+### 令牌格式
+
+平台令牌是随机值，不是签名数据。登录令牌以 `void_s_` 开头，[项目令牌](/docs/reference/cli/project)以 `void_p_` 开头，后接 43 个 base64url 字符。前缀便于密钥扫描器识别泄露的令牌。平台只保存每个令牌的 SHA-256 哈希，因此即使数据库副本泄露也无法用于登录。
+
+登出会结束平台上的会话，而不只是你本机上的副本：`void account logout`、管理后台的 **Log out** 和可选后台的 **Logout** 都会撤销它。泄露的项目令牌用 `void project token revoke` 吊销。
+
+升级到首个包含这些令牌的版本会要求所有人重新登录一次；见[升级平台](/docs/platform/installation/maintenance)。
 
 ## 关联应用
 

@@ -5,11 +5,9 @@ description: 创建 .ws.ts 路由，在服务端与已连接的客户端之间�
 
 import Callout from '@/components/docs/Callout.astro';
 
-<Callout type="warn" title="仅限 Void 应用">
-  带类型的 WebSocket 路由目前仅在原生 Void 应用中可用，元框架模式下尚未提供。
-</Callout>
+给每个聊天室一个类似 `/chat/lobby` 的 URL。连接到该 URL 的人可以互相发送带类型的消息，每个房间在一个 Cloudflare Durable Object 中保存自己的状态。
 
-每个路由实例拥有自己的 Cloudflare Durable Object 用于共享状态，WebSocket 路由需要 Cloudflare 部署目标。例如 `/rooms/[id]` 会为每个聊天室分配一个独立实例，可用于聊天、在线状态、协同文档或通知。
+WebSocket 路由要求原生 Void 应用并以 Cloudflare 为目标。
 
 ## 路由文件
 
@@ -21,7 +19,7 @@ import Callout from '@/components/docs/Callout.astro';
 └── notifications.ws.ts
 ```
 
-处理器里含 JSX（例如渲染要发给客户端的 HTML 片段）时用 `.ws.tsx` 或 `.ws.jsx`，JSX runtime 与[服务端路由](/docs/server-routing)一致。
+处理器里含 JSX（例如渲染要发给客户端的 HTML 片段）时用 `.ws.tsx` 或 `.ws.jsx`，JSX runtime 参见[JSX 处理器](/docs/server-routing#jsx-处理器)。
 
 文件命名规则与常规[服务端路由](/docs/server-routing#路由文件)一致：
 
@@ -35,7 +33,7 @@ import Callout from '@/components/docs/Callout.astro';
   环境后缀放在 `.ws` **之前**，即 `chat.dev.ws.ts`。`chat.ws.dev.ts` 不会被识别。
 </Callout>
 
-## defineRoom
+## `defineRoom()`
 
 当客户端应当共享一个由路由标识的房间或文档时，使用 `defineRoom()`：
 
@@ -67,14 +65,264 @@ export default defineRoom({
 
 消息 schema 使用 [Standard Schema](https://standardschema.dev) 校验器编写，因此可以用 Valibot、Zod 或 ArkType。客户端与服务端的方向都有完整类型，非法消息在到达你的处理器之前就会被拒绝。
 
+`defineRoom()` 向 hook 上下文添加房间辅助方法：
+
+- `ctx.room.broadcast(event, excludeIds?)`：向每个打开的连接发送。跳过正在关闭的连接（例如 `onClose` 中的那个）。
+- `ctx.room.getConnections()`
+- `ctx.room.getConnection(id)`
+- `ctx.connection.send(event)`
+- `ctx.connection.close(code?, reason?)`
+- `ctx.connection.setState(data)`
+
+需要其他服务端代码访问房间时添加 `actions`。参见[服务端 action](#服务端-action)。
+
 <Callout type="tip">
   每个房间背后都是一个由 SQLite 支持的 Durable Object。房间内的共享状态可以使用
   [`defineDurableState`](/docs/durable-state) 中相同的模式定义。
 </Callout>
 
+## `defineWebSocket()`
+
+当每个连接需要独立处理、而不是作为共享房间时，使用 `defineWebSocket()`。
+
+```ts
+// routes/notifications.ws.ts
+import * as v from 'valibot';
+import { defineWebSocket } from 'void/ws';
+
+export default defineWebSocket({
+  messages: {
+    client: v.object({ type: v.literal('notifications.ack'), id: v.string() }),
+    server: v.object({ type: v.literal('notifications.item'), title: v.string() }),
+  },
+  onBeforeConnect(ctx) {
+    if (!ctx.user) {
+      return new Response('Unauthorized', { status: 401 });
+    }
+  },
+  async onConnect(ctx) {
+    await ctx.socket.send({ type: 'notifications.item', title: 'Connected' });
+  },
+});
+```
+
+## 客户端
+
+在客户端使用 `void/ws` 的 `connect()`：
+
+```ts
+import { connect } from 'void/ws';
+
+const socket = connect('/chat/[room]', {
+  params: { room: 'general' },
+});
+
+socket.on('message', (event) => {
+  if (event.type === 'chat.message') {
+    console.log(event.text);
+  }
+});
+
+socket.send({ type: 'chat.message', text: 'hello' });
+```
+
+`connect()` 以当前 origin 解析相对 URL，并自动使用 `ws:` 或 `wss:`。它还会在 socket 打开之前缓冲消息，默认自动重连。
+
+### 重连
+
+连接掉线后，`connect()` 随机等待最长 `reconnectDelayMs`（默认 `1000`）后重连。连续失败后该上限翻倍，最高 30 秒。随机等待把客户端分散开，避免部署后每个打开的标签页在同一时刻重连。浏览器重新上线或标签页重新可见时，`connect()` 立即重连，不再等待。
+
+```ts
+const socket = connect('/chat/[room]', {
+  params: { room: 'general' },
+  reconnectDelayMs: 500, // first retry within half a second
+  maxReconnectAttempts: 10, // give up after 10 failures in a row
+});
+```
+
+设置 `reconnect: false` 可以自己处理掉线。更早版本按固定 `reconnectDelayMs` 重试，没有随机等待。
+
+无论状态码是什么，`connect()` 都会在每次关闭后重连。当关闭应当是最终态时（例如房间以 `4001` 关闭被撤销的会话），在 `close` 监听器中调用 `socket.close()`：
+
+```ts
+socket.on('close', (event) => {
+  if (event.code === 4001) {
+    socket.close(); // signed out: don't reconnect
+  }
+});
+```
+
+### 连接状态
+
+向人们展示聊天室是否在线。`socket.status` 是 socket 当前状态，`socket.on('status', handler)` 接收此后的每次变化：
+
+```ts
+import { connect, type VoidSocketStatus } from 'void/ws';
+// showBadge is your own UI function.
+import { showBadge } from './badge';
+
+const socket = connect('/chat/[room]', { params: { room: 'general' } });
+
+function render(status: VoidSocketStatus) {
+  switch (status.state) {
+    case 'connecting':
+      return showBadge('Connecting…');
+    case 'open':
+      return showBadge('Live');
+    case 'retrying':
+      return showBadge(`Retrying in ${Math.ceil((status.retryAt - Date.now()) / 1000)} s`);
+    case 'paused':
+      return showBadge('Paused');
+    case 'closed':
+      return showBadge('Offline');
+  }
+}
+
+render(socket.status);
+socket.on('status', render);
+```
+
+| 状态         | 含义                                                                                    |
+| ------------ | --------------------------------------------------------------------------------------- |
+| `connecting` | socket 正在打开。`connect()` 从这里开始，早于你添加监听器，因此先读取 `socket.status`。 |
+| `open`       | socket 已就绪。                                                                         |
+| `retrying`   | socket 已掉线。会在 `retryAt`（纪元毫秒）重连，`close` 是掉线事件。                     |
+| `paused`     | 标签页被隐藏，socket 已[释放](#隐藏标签页)，或重连正在等待标签页。                      |
+| `closed`     | 你调用了 `close()`，或 `maxReconnectAttempts` 用尽。                                    |
+
+这些状态与 [live 订阅的状态](/docs/live#订阅状态) 类似，同一个徽标组件可以同时覆盖两者。socket 的 `open` 对应订阅的 `live`。socket 的 `retrying` 携带 `close`，而订阅的携带 `error`。socket 没有 `refused`，订阅没有 `closed`。
+
+### 隐藏标签页
+
+默认情况下隐藏标签页保持 socket 连接。要在无人查看时释放它，设置 `releaseHiddenAfter`，单位毫秒：
+
+```ts
+connect('/chat/[room]', { params: { room: 'general' }, releaseHiddenAfter: 60_000 });
+```
+
+标签页隐藏达到该时长后，`connect()` 以 `1000` 代码关闭 socket，状态变为 `paused`。房间的 `onClose` 运行，`socket.on('close')` 收到 `{ code: 1000, reason: 'tab hidden' }`。暂停期间 `send()` 的消息在缓冲区等待。标签页重新可见时，`connect()` 立即重新打开 socket 并发出这些消息。设置了 `releaseHiddenAfter` 时，标签页隐藏期间掉线的 socket 也会等待标签页可见后再重连。`reconnect: false` 时 `connect()` 永远不会释放 socket，因为没有东西会重新打开它。
+
+### 心跳
+
+笔记本休眠后，socket 可能处于半开状态：看起来仍然打开，但消息到不了房间，发出的消息会丢失，直到网络发现异常——这可能要几分钟。开启心跳可以捕获这种情况：
+
+```ts
+// Ping when the tab becomes visible or the browser comes back online:
+connect('/chat/[room]', { params: { room: 'general' }, heartbeat: 'wake' });
+
+// Also ping every 30 seconds while the tab is visible:
+connect('/chat/[room]', { params: { room: 'general' }, heartbeat: 30_000 });
+```
+
+如果 10 秒内没有收到 pong，`connect()` 认为 socket 已掉线：`socket.on('close')` 收到 `{ code: 1006, reason: 'heartbeat timeout', wasClean: false }`，socket 按通常的退避策略重连。此后发出的消息等待新 socket。浏览器之外（例如 Node）没有标签页或 `online` 事件，因此只有数值型 `heartbeat` 会发 ping。
+
+每个房间和 `defineWebSocket()` 路由都在 Cloudflare runtime 中应答 ping，使用 [WebSocket auto-response](https://developers.cloudflare.com/durable-objects/api/state/#setwebsocketautoresponse)。ping 不会唤醒休眠的房间，不会运行 `onMessage`，也不会到达你的消息 schema 或 `socket.on('message')`。Cloudflare 的 [Durable Objects 计费](https://developers.cloudflare.com/durable-objects/platform/pricing/)不对自动响应收取时长费用，但传入的 WebSocket 消息会计入请求，每 20 条消息算一个请求；因此 30 秒间隔下，全天可见的每个标签页约为每天 144 个请求。
+
+如果对不是 Void 房间的服务端开启心跳，该服务端必须用 `void:pong` 应答原始文本 `void:ping`。
+
+### 自定义 socket
+
+`connect()` 默认使用全局 `WebSocket`。提供 `createWebSocket` 可以选择其他实现。例如 Node 客户端可以在打开 socket 时发送认证头部。浏览器不支持在该请求上使用自定义头部。
+
+这个 Node 客户端用 [undici](https://undici.nodejs.org/) 的 WebSocket 连接到 Cloudflare Access 后面的应用：
+
+```ts
+import { WebSocket } from 'undici';
+import { connect } from 'void/ws';
+
+const socket = connect('/notifications', {
+  baseURL: 'https://app.example.com',
+  createWebSocket: (url, protocols) =>
+    new WebSocket(url, {
+      protocols,
+      headers: { 'cf-access-token': process.env.CF_ACCESS_TOKEN ?? '' },
+    }),
+});
+```
+
+每次连接和重连时，`connect()` 都用解析出的 `ws:` 或 `wss:` URL 调用 `createWebSocket`，因此在其中读取短生命周期 token。它返回的 socket 必须实现标准 WebSocket API。
+
+工厂第一次调用就抛错时，`connect()` 抛错。重连期间，socket 把错误报告给 `socket.on('error', handler)`，并按相同的退避策略和尝试上限重试。
+
+## 带类型的消息
+
+为客户端和服务端发送的消息定义 schema：
+
+- `messages.client` 校验浏览器可以发送的内容
+- `messages.server` 校验服务端可以发送的内容
+- `onMessage()` 接收解析并校验过的客户端事件
+- `ctx.room.broadcast()`、`ctx.connection.send()`、`ctx.socket.send()` 从 `messages.server` 获得类型
+- `connect()` 从生成的路由类型推断路由参数、出站客户端消息和入站服务端消息
+
+消息是 JSON 事件，或在 schema 接受 `Uint8Array` 时为字节（参见[二进制消息](#二进制消息)）。不支持原始字符串。原始字符串 `void:ping` 是[心跳](#心跳)，runtime 在你的房间看到它之前就应答了。
+
+### 二进制消息
+
+有些数据本身就是字节，例如 CRDT 更新或编码后的光标位置。要不经 JSON 转换直接发送，在消息 schema 中加入 `Uint8Array`。房间和客户端随后以二进制 WebSocket 消息交换它，JSON 事件仍可与之并存。
+
+```ts
+// routes/docs/[doc].ws.ts
+import * as v from 'valibot';
+import { defineRoom } from 'void/ws';
+
+const Update = v.instance(Uint8Array);
+
+export default defineRoom({
+  messages: {
+    client: v.union([Update, v.object({ type: v.literal('hello') })]),
+    server: v.union([Update, v.object({ type: v.literal('joined'), userId: v.string() })]),
+  },
+  async onMessage(ctx, event) {
+    if (event instanceof Uint8Array) {
+      // Pass the update on to everyone else in the document.
+      await ctx.room.broadcast(event, [ctx.connection.id]);
+      return;
+    }
+    await ctx.room.broadcast({ type: 'joined', userId: ctx.user?.id ?? 'anonymous' });
+  },
+});
+```
+
+客户端上 `send()` 接收字节，`message` 监听器接收字节。用 `instanceof` 把它们与 JSON 事件区分开：
+
+```ts
+import { connect } from 'void/ws';
+// applyUpdate and localUpdate are your own document code.
+import { applyUpdate, localUpdate } from './doc';
+
+const socket = connect('/docs/[doc]', { params: { doc: 'readme' } });
+
+socket.on('message', (event) => {
+  if (event instanceof Uint8Array) {
+    applyUpdate(event);
+  } else {
+    console.log(`${event.userId} joined`);
+  }
+});
+
+socket.send({ type: 'hello' });
+socket.send(localUpdate());
+```
+
+- `onMessage` 以 `Uint8Array` 接收二进制消息。客户端 schema 不接受时，房间以 `1007 Invalid message` 关闭连接，与校验失败的其他消息一样。
+- `ctx.room.broadcast()`、`ctx.connection.send()`、`ctx.socket.send()` 把 `Uint8Array` 作为二进制消息发送。其他事件都以 JSON 发送。
+- `connect()` 把 socket 的 `binaryType` 设为 `'arraybuffer'`，并把每条二进制消息以 `Uint8Array` 传给 `message` 监听器。[自定义 socket](#自定义-socket) 必须支持 `binaryType`。
+- 其他类型化数组、`ArrayBuffer` 和 `Blob` 不会以字节发送。请用 `Uint8Array` 包装。
+- 测试中，[`t.room()`](/docs/testing) 连接以相同方式收发字节。
+
+更早版本会把二进制消息解码为 UTF-8 JSON。客户端 schema 不接受 `Uint8Array` 的房间现在以 `1007` 关闭它。
+
+## 身份认证
+
+开启 Void 身份认证后，每个 WebSocket hook 都把当前用户作为 `ctx.user` 接收，匿名连接为 `null`。用 `onBeforeConnect` 拒绝未认证的客户端。
+
+来自其他 origin 的连接是匿名的，除非该 origin 在 auth 的 `trustedOrigins` 中。如果在 `onBeforeConnect` 中从 `ctx.request` 读取自己的 cookie，请自行检查其 `Origin` 头部。
+
+`ctx.user` 标识打开连接的用户。如果 socket 打开期间有人退出登录或角色变化，该值仍描述原始会话。封禁或角色变化重要时，在 `onMessage` 中检查当前记录。要断开用户，在房间中调用 `ctx.connection.close()`，或在 `defineWebSocket()` 中调用 `ctx.socket.close()`。`connect()` 在任何关闭后都会重连，因此传入一个客户端会[停止重连](#重连)的代码，例如 `4001`。
+
 ## 服务端 action
 
-假设用户在一个标签页中打开了 WebSocket，又在别处退出登录。你可以在撤销会话时立刻关闭该连接。给房间添加 `revokeSession` action，并在每个连接打开时保存已认证的会话 ID。
+假设用户在另一个标签页打开 WebSocket 时退出登录。撤销会话时可以立刻关闭该连接。给房间一个 `revokeSession` action，并在每个连接打开时保存已认证的会话 ID。
 
 ```ts title="routes/relay/[accountId].ws.ts"
 import * as v from 'valibot';
@@ -111,7 +359,7 @@ export default defineRoom({
 });
 ```
 
-现在，在撤销用户会话的代码中调用 `revokeSession`。在路由、auth hook、队列消费者或 cron 任务里，使用 `void/ws/server` 的 `getRoom()`：
+现在在撤销用户会话的代码中调用 `revokeSession`。在路由、auth hook、队列消费者或 cron 任务里，使用 `void/ws/server` 的 `getRoom()`：
 
 ```ts
 import { getRoom } from 'void/ws/server';
@@ -121,9 +369,7 @@ const room = getRoom('/relay/[accountId]', { params: { accountId } });
 const { closed } = await room.actions.revokeSession(session.id, 4001);
 ```
 
-账户 ID 会选中浏览器用 `connect()` 加入的同一个房间，包括自定义的房间 `key`。返回值会告诉你该会话有多少个连接被关闭。
-
-`getRoom()` 会读取当前运行时的 env，因此在 Void 运行的任何处理器里都可用；在处理器之外调用时，把你手上已有的 bindings 对象传进去：`getRoom('/relay/[accountId]', { params: { accountId }, env: bindings })`。
+账户 ID 会选中浏览器用 `connect()` 加入的同一个房间，包括自定义的房间 `key`。返回值告诉你该会话有多少个连接被关闭。要阻止这些客户端重连，让它们收到 `4001` 时[调用 `socket.close()`](#重连)。
 
 <Callout type="warn" title="只用服务端可信的状态匹配连接">
   请在两端都使用来自 `getSession()` 或你自己记录的会话 ID。客户端可以在 URL 或消息里发送任意
@@ -136,3 +382,168 @@ const { closed } = await room.actions.revokeSession(session.id, 4001);
 - 参数要跨越 Durable Object 边界，只能传 structured-clone 可序列化的数据，不要传回调或类实例。
 - 未知的 action 名或 handler 报错会让这次调用被 reject；未知路由、`defineWebSocket()` 路由或缺少参数则在联系任何 Durable Object 之前直接抛错。
 - 不要在同一个房间自己的 hook 里调用它的 action——那里直接用 `ctx.room`，从房间内部发起的调用会等待房间自身。
+
+`getRoom()` 会读取当前运行时的 env，因此在 Void 运行的任何处理器里都可用；在处理器之外调用时，把你手上已有的 bindings 对象传进去：
+
+```ts
+getRoom('/relay/[accountId]', { params: { accountId }, env: bindings });
+```
+
+## Hooks
+
+`defineRoom()` 与 `defineWebSocket()` 都支持：
+
+- `onBeforeConnect(ctx)`：返回 `Response` 拒绝升级
+- `onConnect(ctx)`：socket 接受后运行
+- `onMessage(ctx, event)`：接收校验过的客户端事件
+- `onClose(ctx, details)`：接收 `{ code, reason, wasClean }`
+- `onRequest(ctx)`：处理同一路径的普通 HTTP 请求
+
+升级、每条消息和每次关闭都是独立的[请求](/docs/request-state#什么算一次请求)，因此每次 hook 调用的请求局部变量都是全新的。
+
+Void 自动完成 WebSocket 关闭握手。用 `onClose` 做应用清理；不需要在这个 hook 里再次关闭 socket。
+
+每个 hook 接收的上下文包含：
+
+- `ctx.id`：确定性路由实例 ID
+- `ctx.params`：匹配到的路由参数，已做百分号解码。参数含畸形转义（例如 `/chat/100%`）时，Void 在任何 hook 运行之前以 `400` 拒绝请求。
+- `ctx.user`：解析出的 auth 用户或 `null`
+- `ctx.request`：在 `onBeforeConnect`、`onConnect`、`onRequest` 中是 HTTP 请求。在 `onMessage` 和 `onClose` 中是没有头部、cookie 和查询的占位符。要保留请求数据，在 `onConnect` 中用房间的 `ctx.connection.setState()` 或 `defineWebSocket()` 的 `ctx.socket.setState()` 保存，之后从 `ctx.connection.state` 或 `ctx.socket.state` 读取。
+- `ctx.env`
+- `ctx.storage`
+
+`ctx.params` 是 `Record<string, string>`。要按名称读取参数，用 `WebSocketParams` 和路由模式做类型断言：
+
+```ts
+// routes/hosts/[host].ws.ts
+import * as v from 'valibot';
+import { defineRoom, type WebSocketParams } from 'void/ws';
+
+type Params = WebSocketParams<'/hosts/[host]'>; // { host: string }
+
+export default defineRoom({
+  messages: {
+    client: v.object({ type: v.literal('ping') }),
+    server: v.object({ type: v.literal('pong'), host: v.string() }),
+  },
+  async onMessage(ctx) {
+    const { host } = ctx.params as Params;
+    await ctx.connection.send({ type: 'pong', host });
+  },
+});
+```
+
+TypeScript 会报告没有 WebSocket 路由使用的模式，以及路由没有的参数名。
+
+把 ID 和小标志保存在连接状态中。Cloudflare 在休眠 socket 唤醒时恢复该状态。序列化后的附加内容有 16 KiB 上限，与路由参数、用户和会话共享。自定义 auth 字段也计入。总量超过上限时 `setState()` 抛错。
+
+更大的数据请以 `ctx.connection.id`（`defineWebSocket()` 中为 `ctx.socket.id`）为键存入 `ctx.storage`，在 `onClose` 中删除。重启的房间可能不运行 `onClose` 就丢弃连接，而其[存储仍然保留](#房间存储)，因此还要删除其连接已不在 `ctx.room.getConnections()` 中的记录。
+
+如果路由没有定义 `onRequest()`，非 WebSocket 请求返回 `426 Upgrade Required`。
+
+## 房间存储
+
+`ctx.storage` 是房间自己的 [Durable Object storage](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/)，提供键值方法和通过 `ctx.storage.sql` 使用的 SQLite。例如聊天室可以保存历史消息，并发给每个加入的人：
+
+```ts
+// routes/chat/[room].ws.ts, using the schemas from defineRoom() above
+export default defineRoom({
+  messages: { client: ClientMessage, server: ServerMessage },
+  async onConnect(ctx) {
+    const history = (await ctx.storage.get<v.InferOutput<typeof ServerMessage>[]>('history')) ?? [];
+    for (const message of history) {
+      await ctx.connection.send(message);
+    }
+  },
+  async onMessage(ctx, event) {
+    const message = {
+      type: 'chat.message' as const,
+      id: crypto.randomUUID(),
+      text: event.text,
+      userId: ctx.user?.id ?? 'anonymous',
+    };
+    const history = (await ctx.storage.get<v.InferOutput<typeof ServerMessage>[]>('history')) ?? [];
+    await ctx.storage.put('history', [...history, message].slice(-50));
+    await ctx.room.broadcast(message);
+  },
+});
+```
+
+房间在重启、部署和回滚之间保留存储，无论是你自己的 Cloudflare 账户还是 Void 平台。回滚改变代码而保留数据，因此房间必须能读取更新版本或更早版本保存的内容。使用 SQL 时，用 `CREATE TABLE IF NOT EXISTS` 建表。
+
+在 Void 平台上：
+
+- 移除路由会使其房间变为非活动。以相同[名称](#迁移路由同时保留其状态)重新加回会恢复数据。删除项目会删除数据。
+- 一个项目最多有 32 个 Durable Object 类。每个 WebSocket 路由算一个，[`void/live`](/docs/live) 和 [`durable-objects/`](/docs/durable-state) 中的每个类也算一个。已移除的类也计入，因为它们保留自己的存储。
+
+<Callout type="warn" title="升级 Void 平台">
+  早期平台版本在每次部署时把房间启动为空。升级平台后，应用的第一次部署会最后再这样做一次。在平台移除之前的部署之前，你可以[回滚](/docs/deployment#日志与回滚)到它以访问其房间。
+
+第一次部署期间连接的人留在前一个部署的房间中。连接保持打开，但收不到新房间的消息，因此请他们重新加载。回滚到升级前的部署时同样如此。
+
+部署前请检查：
+
+- 房间不依赖从空状态启动。不带 `IF NOT EXISTS` 的 `CREATE TABLE` 第一次部署成功，下一次失败。
+- 应用最多 32 个 Durable Object 类。早期版本不统计 WebSocket 路由，更多的应用也能部署。现在部署会被拒绝，线上应用继续运行。合并路由以降到上限以下。
+</Callout>
+
+### 部署期间的打开连接
+
+部署时人们留在同一个房间。安静的房间在下次唤醒时切换到新代码，连接保持打开。繁忙的房间可能继续运行旧代码[最长五分钟](https://developers.cloudflare.com/durable-objects/deployments/durable-objects-code-updates/)。之后重启，连接掉线，`connect()`[重连](#重连)。
+
+## 迁移路由同时保留其状态
+
+移动已部署的路由之前，运行 `void info`。对于 `routes/chat/[room].ws.ts`，输出包含：
+
+```text
+To preserve this resource when moving its code, add this to 'defineRoom':
+  name: "chat-room",
+```
+
+把显示的名称加到现有定义中：
+
+```ts
+export default defineRoom({
+  name: 'chat-room',
+  messages: { client: ClientMessage, server: ServerMessage },
+  // Keep your existing hooks.
+});
+```
+
+把文件移到 `routes/rooms/[room].ws.ts`，更新客户端连接到 `/rooms/[room]`，然后正常部署。保持相同的参数名和取值：房间 `general` 仍使用现有存储。在 Cloudflare 和 Void 平台部署上，Worker 类和绑定保持不变；Cloudflare 上的迁移历史也保持不变。
+
+`defineRoom()` 和 `defineWebSocket()` 都接受可选的 `name`。使用静态字符串，内联或放在局部 `const` 中。每个路由必须生成一个不同的 Worker 类；改变名称会选中不同的资源。如果你已经移动过路由，`void info` 还会显示 `void.lock.json` 中记录的未匹配身份。在采纳建议名称之前先识别原始资源，否则恢复原始源码并在那里查明名称。
+
+### 重命名路由参数
+
+默认情况下，实例 key 包含参数名。`/chat/[room]` 配 `room: 'general'` 使用 `room=general`；无参数路由使用 `default`。多个参数按路由顺序拼接，例如 `team=acme&room=general`。多参数路由的取值含 `&` 时，其 key 使用版本化编码以保持房间独立。
+
+如果同时把 `[room]` 重命名为 `[id]`，显式保留旧 key：
+
+```ts
+// routes/rooms/[id].ws.ts
+export default defineRoom({
+  name: 'chat-room',
+  key: ({ params }) => `room=${params.id}`,
+  messages: { client: ClientMessage, server: ServerMessage },
+  // Keep your existing hooks.
+});
+```
+
+客户端现在以 `params: { id: 'general' }` 连接 `/rooms/[id]`。key 仍为 `room=general`，因此 `ctx.id` 和存储保持不变。只返回 `params.id` 会选中不同实例。
+
+两个 WebSocket 辅助方法上 `key` 都是可选的。它必须同步返回字符串，且对相同参数保持一致。迁移多个参数时保留完整旧 key。部署后保持回调稳定。
+
+## 约束
+
+每个 socket 连接到一个路由实例。要切换房间，关闭当前连接再打开另一个。向多个主题发布参见 [Live 事件流](/docs/live)。
+
+## 测试
+
+要从 Vitest 连接房间，使用 `void/testing` 的 `t.room()`。参见测试中的 [Rooms](/docs/testing)。
+
+## 部署
+
+WebSocket 路由在 Cloudflare 和 Void 平台部署上都可用。Void 添加绑定或迁移时提交 `void.lock.json`。部署到你自己的 Cloudflare 账户时，不要删除或重排已部署的迁移步骤。
+
+在 Void 平台上，部署或回滚会改变房间代码并[保留其存储](#房间存储)。早期平台版本在每次部署时把房间启动为空，升级平台后的第一次部署会最后再这样做一次。

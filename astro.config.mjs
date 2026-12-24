@@ -10,6 +10,10 @@ import tailwindcss from '@tailwindcss/vite';
 export default defineConfig({
   site: 'https://voidcloud.ndjp.net',
   trailingSlash: 'ignore',
+  redirects: {
+    // 安装指南改由 CLI 承载，旧地址保留跳转
+    '/docs/platform/installation/setup': '/docs/platform/installation/cli',
+  },
   integrations: [
     react({
       /**

@@ -5,49 +5,66 @@ description: 在 Analog 应用里接入 Void，获得资源探测、带类型的
 
 把 Void 用在 [Analog](https://analogjs.org/) 应用里，可以获得资源探测、带类型的数据库查询以及迁移能力。
 
+使用 Analog 2.4 或更新的 2.x 版本，以及 Vite 8.4.2 或更新的 8.x 版本。下面的接入方式通过 `analog()` 配置 Nitro，Analog 3 已改用自己的插件替代。如果你的 Vite 版本较旧，先运行 `npm install -D vite@8`。
+
 ## 接入步骤
+
+在已有的 Analog 应用中，[`void init`](/docs/reference/cli/setup) 会替你完成第 2 到第 4 步。它会编辑标准形态的 Vite 配置：`export default defineConfig(...)`，使用 Vite 或 Vitest 的辅助函数，包裹配置对象或返回配置的箭头函数，与新建 Analog 应用中的形式一致。配置的 `plugins` 是一个数组，其中只有一个 `analog()` 调用；其选项与 `nitro` 未设置或为对象，`nitro.preset` 未设置或为 `cloudflare-module`，`nitro.modules` 未设置或为数组。
+
+对于其他形态的配置，以及没有配置文件的应用，init 会打印第 3 步的配置供你自行应用。当它无法判断仅凭该配置就能把应用部署到 Cloudflare 时，也会这样做：
+
+- 配置有另一个根目录（`root`，或 `analog()` 中的 `workspaceRoot`），或者不构建服务端、构建在别处：`analog()` 中的 `static`，nitro 中的 `static`、`rootDir`、`output`、`entry` 或 `extends`，或 `nitro.rollupConfig` 中的 `input` 或 `output`。
+- 配置设置了 `i18n.loader` 或 `i18n.workers`，且 `workers` 不为 `false`。Analog 会把不同访客的语言隔离在 workers 中，而这些 workers 只为 Node.js 服务端构建。
+- Nitro 把选项写在独立文件里：`nitro.config.*` 或 `.nitrorc`。
+- 脚本通过 `--config` 直接或经 `vp` 把配置传给 Vite，或设置了为其他平台构建应用的变量：`BUILD_PRESET`、`NITRO_PRESET`、`SERVER_PRESET`、`VERCEL`、`NETLIFY`、`CF_PAGES` 或 `NG_BUILD_LOGS_JSON`。
+- Analog 版本不是 2.4 或更新的 2.x，应用的 Vite 不是 Vite 8，Wrangler 不是 Wrangler 4，或 `nitro-cloudflare-dev` 不是 0.2.x 版本。如果 package.json 固定了精确的 Vite 版本，必须是 8.4.2 或更高，因为 npm 不会把 Void 安装在更旧的版本旁边。init 读取 package.json 中的版本号或 caret 区间；对其他区间、`latest` 这类标签、catalog 条目或 Vite+ 这类别名，会打印对应的步骤。它还会检查你已安装的版本，所以如果改动过 package.json，先运行安装。
+
+init 不会求值你的 Vite 配置，也不会跟随脚本传给 Vite 的目录。它也不读取 `angular.json` 与 `project.json`（这两者可能指定另一个配置或根目录）、`.config` 文件夹中的 Nitro 选项，以及 `overrides` 与 `resolutions`。请确认它们没有覆盖 Cloudflare 接入，并保证应用只获得一次 `voidPlugin()`。如果你覆盖了上述某个包，在 package.json 中要求相同的版本：两者不一致时 npm 会以 `EOVERRIDE` 停止。
 
 ### 1. 创建新项目
 
 ```bash
-npx create-analog@latest my-app
+npx create-analog@2 my-app
 cd my-app
 ```
 
 ### 2. 安装依赖
 
 ```bash
-npm install -D void nitro-cloudflare-dev
+npm install -D void wrangler nitro-cloudflare-dev
 ```
 
-本地 Cloudflare 绑定请使用 `nitro-cloudflare-dev`。
+`nitro-cloudflare-dev` 加载 `wrangler`，为 `npm run dev` 提供 Cloudflare 绑定。
 
 ### 3. 配置 `vite.config.ts`
 
+把 `voidPlugin()` 加入插件数组，并把 Nitro 选项加到 `analog()` 中，与你配置已有的选项放在一起：
+
 ```ts
 import analog from '@analogjs/platform';
+import type {} from 'nitro-cloudflare-dev';
 import { defineConfig } from 'vite';
 import { voidPlugin } from 'void';
 
 export default defineConfig({
-  resolve: {
-    mainFields: ['module'],
-  },
   plugins: [
+    voidPlugin(),
     analog({
-      ssr: true,
       nitro: {
         preset: 'cloudflare-module',
-        cloudflareDev: { configPath: './.void-wrangler.jsonc' },
         modules: ['nitro-cloudflare-dev', 'void/nitro'],
+        cloudflareDev: { configPath: './.void-wrangler.jsonc' },
       },
     }),
-    voidPlugin(),
   ],
 });
 ```
 
-`void/nitro` 模块让 Analog 的 API 路由和页面 server load 能够使用你应用里的 `void/db` 与 `@schema`。
+`void/nitro` 模块让 Analog 的 API 路由和页面 server load 能够使用你应用里的 `void/db` 与 `@schema`。这个类型导入会让 TypeScript 认识 Nitro 选项中的 `cloudflareDev`；JavaScript 配置中可以省略。
+
+使用这个 preset 时，构建产物以 Worker 取代 Node.js 服务端。新建 Analog 应用的 `preview` 脚本 `node dist/analog/server/index.mjs` 会直接退出而不启动服务端。请用 `npm run dev` 运行应用。
+
+如果你的应用通过 `i18n.loader` 加载翻译，同时打开不同语言页面的访客可能读到彼此的语言。Analog 只有在 Node.js 构建中才会隔离语言。当有两个或更多 `locales` 且未设置 `i18n.workers` 时，Cloudflare 构建会打印警告 `Automatic i18n workers disabled`。
 
 ### 4. 创建 `void.config.ts`
 
@@ -103,15 +120,15 @@ KV、存储、AI、cron 任务与队列等能力参见[支持的资源与后台�
 
 ## 直接访问绑定
 
-你也可以通过 H3 的 event context 或 `cloudflare:workers` 模块访问原始的 Cloudflare 绑定：
+你也可以通过 H3 的 event context 访问原始的 Cloudflare 绑定：
 
 ```ts
 // src/server/routes/api/users.ts
-import { env } from 'cloudflare:workers';
 import { eventHandler } from 'h3';
 
-export default eventHandler(async () => {
-  const { results } = await env.DB.prepare('SELECT * FROM users').all();
+export default eventHandler(async (event) => {
+  const { DB } = event.context.cloudflare.env;
+  const { results } = await DB.prepare('SELECT * FROM users').all();
   return results;
 });
 ```

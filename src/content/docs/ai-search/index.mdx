@@ -1,0 +1,174 @@
+---
+title: AI 搜索
+description: 用 Cloudflare AI Search 按关键词与语义检索应用自身内容，并只向每个人展示其可阅读的部分。
+---
+
+假设聊天应用里有人想找一条记忆模糊的消息。[Cloudflare AI Search](https://developers.cloudflare.com/ai-search/) 会为你提供的文本建立索引，再按关键词、语义或两者结合重新找到它。本指南构建这样的搜索，只返回该用户所属项目的消息。
+
+## 添加绑定
+
+在 `void.config.ts` 中声明一个命名空间。它存放应用的索引，Cloudflare 称为实例：
+
+```ts
+import { defineConfig } from 'void/config';
+
+export default defineConfig({
+  cloudflare: {
+    ai_search_namespaces: [{ binding: 'SEARCH', namespace: 'chat' }],
+  },
+});
+```
+
+运行 `void prepare` 或启动 dev 服务器，生成 `c.env.SEARCH` 的类型。
+
+## 打开索引
+
+`openSearchInstance()` 返回一个索引，并在首次使用时创建它：
+
+```ts
+// src/message-index.ts
+import { openSearchInstance } from 'void/ai-search';
+
+export const openMessageIndex = (search: AiSearchNamespace) =>
+  openSearchInstance(search, {
+    id: 'messages',
+    custom_metadata: [{ field_name: 'project', data_type: 'text' }],
+  });
+```
+
+在 `custom_metadata` 中列出所有需要筛选的字段，最多 5 个。首次使用需要数秒，Cloudflare 会在此期间创建索引。之后再改这段代码不会改动索引：调用 `index.update()`，它可以重新索引全部内容。
+
+Cloudflare 可能复用先前一次相似搜索的结果。文档未说明该缓存是否区分不同筛选条件的搜索，因此 `openSearchInstance()` 会关闭它。仅当索引对所有人可读时才设置 `cache: true`。
+
+## 添加消息
+
+每条消息作为单独的条目，以其会话线程命名：
+
+```ts
+// routes/api/messages.ts
+import { defineHandler } from 'void';
+import { openMessageIndex } from '../../src/message-index.ts';
+
+export const POST = defineHandler(async (c) => {
+  const message = await c.req.json<{ id: string; thread: string; project: string; text: string }>();
+  const index = await openMessageIndex(c.env.SEARCH);
+  await index.items.upload(`${message.thread}/${message.id}.md`, message.text, {
+    metadata: { project: message.project },
+  });
+  return c.body(null, 202);
+});
+```
+
+名称最多 128 个字符。重复上传同名条目会替换它，这也是修改其元数据的方式。所有元数据值都以字符串发送，例如 `String(count)`：Cloudflare 拒绝数字与布尔值，即使是 `number` 字段也一样。
+
+Cloudflare 在后台索引，并限制添加条目的速率。我们实测时，一个索引每秒拒绝超过约 9 次上传，返回 `You are being rate limited.`。大量条目同时到达时，请从[队列](/docs/queues)上传，被拒绝的上传会重试。
+
+## 检索某人可阅读的内容
+
+按已登录用户所属的项目筛选：
+
+```ts
+// routes/api/search.ts
+import { defineHandler } from 'void';
+import { requireAuth } from 'void/auth';
+import { openMessageIndex } from '../../src/message-index.ts';
+import { projectIdsFor } from '../../src/projects.ts';
+
+export const GET = defineHandler(async (c) => {
+  const user = requireAuth(c);
+  const query = c.req.query('q');
+  if (!query) {
+    return c.json([]);
+  }
+  const index = await openMessageIndex(c.env.SEARCH);
+  const { chunks } = await index.search({
+    query,
+    ai_search_options: {
+      retrieval: {
+        retrieval_type: 'hybrid',
+        filters: { project: { $in: await projectIdsFor(user.id) } },
+      },
+    },
+  });
+  return c.json(chunks.map(({ item, text, score }) => ({ name: item.key, text, score })));
+});
+```
+
+`retrieval_type` 取值 `keyword`、`vector` 或 `hybrid`。每个片段包含匹配文本、得分与条目元数据。一次搜索最多返回 50 个片段，没有后续分页。
+
+**每个 `$in` 列表控制在 40 个值以内。** 超过后，Cloudflare 会拒绝关键词搜索，混合搜索则静默只返回向量匹配。属于更多项目的用户，按每 40 个项目跑一次搜索再合并结果。整个筛选条件的 JSON 还必须在 2,048 字节以内。
+
+**筛选条件中绝不要传入 `undefined` 或 `null`。** Cloudflare 可能丢弃该条件并返回全部内容。空的 `$in` 列表是安全的：它匹配不到任何内容。值最多 64 字节。存储值更长时，筛选只会匹配其前 64 字节，因此 ID 要短于该长度。
+
+`number` 或 `text` 字段与字符串比较，例如 `{ seq: '5' }`。使用数字时，关键词搜索找不到内容也不报错。`$gte` 这类范围操作接受数字。
+
+索引持有数据的副本，变更到达索引需要时间。展示每条结果前，请与你的数据库核对。
+
+所有操作符见[筛选](https://developers.cloudflare.com/ai-search/configuration/retrieval/filtering/)，所有选项见[绑定参考](https://developers.cloudflare.com/ai-search/api/search/workers-binding/)。
+
+## 删除会话线程
+
+`deleteSearchItems()` 删除名称以指定前缀开头的所有条目。Cloudflare 逐条删除，因此每次调用最多删 500 条，并告知何时完成。从队列中运行它，消息重复发送直到完成：
+
+```ts
+// queues/deleted-threads.ts
+import { defineQueue } from 'void';
+import { deleteSearchItems } from 'void/ai-search';
+import { queues } from 'void/queues';
+import { openMessageIndex } from '../src/message-index.ts';
+
+export default defineQueue<{ thread: string }>(async (batch, env) => {
+  const index = await openMessageIndex(env.SEARCH);
+  for (const message of batch.messages) {
+    const { done } = await deleteSearchItems(index, { prefix: `${message.body.thread}/` });
+    if (!done) {
+      await queues['deleted-threads'].send(message.body, { delaySeconds: 30 });
+    }
+    message.ack();
+  }
+});
+```
+
+条目删除后，Cloudflare 可能仍会列出它一段时间。`done` 在不再列出之前保持 `false`，因此再次调用前请等待。
+
+先停止向该线程添加消息，因为调用期间新增的条目可能被遗漏。前缀以 `/` 结尾，这样删除 `thread-1` 不会误伤 `thread-10`。Cloudflare 在名称中的任意位置查找前缀，因此线程 ID 不能是其他名称的一部分。若有超过 5,000 个名称包含该前缀，调用可能失败。要删除全部内容，调用 `c.env.SEARCH.delete('messages')`。已经打开索引的运行中 Worker 不会再次创建它，需要立即找回时调用 `c.env.SEARCH.create()`。
+
+## 搜索多快能找到
+
+Cloudflare 在后台为上传内容建索引，未公布延迟。我们于 2026 年 12 月在 Cloudflare 上对小索引中的短消息实测：
+
+| 变更               | 关键词搜索 | 向量搜索            |
+| ------------------ | ---------- | ------------------- |
+| 找到新条目         | 约 25 秒   | 约 2 分钟           |
+| 停止命中旧内容     | 约 25 秒   | 1 分半，最长 2 分半 |
+| 停止命中已删除条目 | 约 3 秒    | 约 17 秒            |
+
+更大的索引与突发流量可能更慢。在替换内容完成索引之前，搜索可能返回条目的旧文本并命中旧元数据，这就是展示前要核对结果的原因。`index.items.uploadAndPoll()` 会等待 Cloudflare 把条目标记为 `completed`，但向量搜索在一段时间内仍可能漏掉它。
+
+## 开发
+
+dev 服务器与 [`createTestApp()`](/docs/testing) 使用本地索引，因此无需 Cloudflare 登录。添加、替换与删除条目、元数据筛选与关键词搜索都可用，新条目立即可检索。dev 条目在重启之间保留，与已部署条目相互独立。
+
+有些功能需要 Cloudflare：
+
+- 向量搜索抛出异常，混合搜索只返回关键词匹配。
+- 只能索引文本，每个条目整体返回而非拆成片段；得分与 Cloudflare 上不同。
+- `chatCompletions()`、查询改写、重排，以及索引网站、存储桶或数据库都会抛出异常。
+
+对于 Cloudflare 会拒绝、丢弃或永不匹配的筛选条件，以及超过 40 个 `$in` 值的混合搜索，本地索引都会抛出异常。在绑定上设置 `remote: true` 可改用已部署的命名空间；`vp preview` 始终如此。
+
+## 部署
+
+`void deploy --platform cloudflare` 会在命名空间不存在时创建它。使用 API 令牌部署时，授予 **Account → AI Search → Write** 权限。
+
+AI Search 可用于 Workers Free 与 Workers Paid。一个账户可有 100 个命名空间。Workers Free 上每个索引最多 100,000 条目；Workers Paid 上启用关键词搜索后为 500,000。Workers Free 一个账户可有 100 个索引；除非 Cloudflare 提高上限，Workers Paid 为 5,000。要继续扩容，可创建更多索引，用 `c.env.SEARCH.search()` 与 `instance_ids` 一次检索最多 10 个。
+
+Cloudflare 按索引的文本量、存储与超出月度额度的搜索计费。见[限额与定价](https://developers.cloudflare.com/ai-search/platform/limits-pricing/)。
+
+## Void 平台
+
+Void 平台在管理员[开启 AI Search](/docs/reference/cli/platform-installation)后，才绑定 `cloudflare.ai_search_namespaces`；未开启时部署到平台会在构建前失败。
+
+项目获得自己专属的一个命名空间，平台忽略 `namespace`，因此只声明一个绑定。你的代码无需改动，其他项目无法访问你的索引。部署、回滚、重命名、移除绑定或转移项目时，索引保持原位，并随项目一并删除。
+
+平台上最多 100 个项目可使用 AI Search。它们共享平台账户的额度与索引上限，套餐不设 AI Search 限额。暂不支持索引 R2 存储桶或 D1 数据库。

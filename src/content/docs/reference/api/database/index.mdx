@@ -95,7 +95,7 @@ function getBookmark<TSchema extends Record<string, unknown>>(
 ): D1SessionBookmark | null;
 ```
 
-`setSession()` 与不带参数的 `getBookmark()` 需要 Void 的请求作用域。对于由元框架自己接管的端点，例如 Astro 的 API 路由，请改用[显式客户端](/docs/database/d1)。
+`setSession()` 与不带参数的 `getBookmark()` 可在 Void 应用的路由、页面、中间件、任务与队列消费者中使用。对于由元框架自己接管的端点，例如 Astro 的 API 路由，请改用[显式客户端](/docs/database/d1)。
 
 cookie 与 header 中间件、浏览器 fetch 包装器，以及两种传输方式如何一起使用，参见[在后续请求中看到自己的写入](/docs/database/d1)。
 

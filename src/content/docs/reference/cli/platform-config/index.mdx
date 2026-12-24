@@ -27,7 +27,7 @@ void platform config plans sync
 
 - `show` 报告限额、注册默认套餐、分配情况与待处理的更新。`show <plan-id>` 还包含该套餐的 AI 日志默认值与安全扫描额度。
 - `add` 或 `set` 上的 `--security-cap` 设置套餐内每个项目每月最多可花在[安全扫描](/docs/reference/cli/platform-security)上的金额：美元数额、`none` 表示不设上限，或 `inherit` 继承默认的项目额度。为单个项目设置的上限优先。`add` 会复制源套餐的额度。
-- `reset` 恢复内置套餐原本的限额与构建规格。
+- `reset` 恢复内置套餐原本的限额与构建规格，并补录目录中缺少的内置套餐。
 - `archive` 停止新的分配，同时保留已有账户。归档当前默认套餐之前，请先另选一个注册默认套餐。
 - `remove` 在该套餐仍有账户、或它是注册默认套餐时，必须给出替代套餐。
 - `default` 选定新账户使用的套餐。它同时会变更那些所分配套餐已从目录中缺失的账户的 AI 日志设置。
@@ -69,6 +69,7 @@ void platform config auth link company
 void platform config auth enable company
 void platform config auth disable github
 void platform config auth admission
+void platform config auth session --lifetime 7d
 void platform config auth protection show
 void platform config auth protection enable --installation <id>
 void platform config auth protection disable --installation <id>
@@ -83,8 +84,10 @@ void platform config auth recover company --installation <id> --file recovery.js
 
 `admission` 选择「仅邀请/白名单」、「公司审批」或「公开注册」。公司审批式注册在用户通过所配置的公司规则时自动创建普通账户。请选择一个已启用、且限定公司的 OIDC 或 Google Workspace 方式，或一个已启用的 Cloudflare Access 闸门。在脚本中，`admission --file <path> --yes` 读取形如 `{"mode":"company","connections":["company"],"access":false}` 的策略。
 
-`protection enable` 独立于登录方式创建或连接 Cloudflare Access application。它的 `--file` 接受[安装配置](/docs/platform/installation/setup)中描述的 `cloudflareAccess` 对象。防护变更要求你是该 installation 的所有者、持有保存下来的 recovery 凭据，并且已以 administrator 登录。它们会登出所有用户。在移除防护之前，请先改掉任何依赖该闸门的注册规则。Cloudflare 侧的 application 会被保留，交由你自行清理。
+`session --lifetime <duration>` 设置新登录会话的有效时长，范围为 `5m` 到 `30d`，可用分钟（`m`）、小时（`h`）或天（`d`）表示。新安装默认为 7 天，包括 `initialize` 生成设置之后的仅 GitHub 安装。已有设置的安装在改动之前保留保存的时长。已存在的会话保持其过期时间。`list` 以 `sessionSeconds` 显示当前时长。
 
-`recover <connection-id>` 在正常登录不可用时恢复一位已有的 administrator。其文件包含 `administratorUserId`、可选的非机密提供方 `configuration`，以及在使用 `--yes` 时带有精确 `issuer` 与 `subject` 的 `expectedIdentity` 对象。恢复要求 Cloudflare 的 management/database 权限、原始的 recovery key，以及一次成功的浏览器提供方测试。新增或轮换凭据请用 `--client-secret-env <name>`。
+`protection enable` 独立于登录方式创建或连接 Cloudflare Access application。它的 `--file` 接受[安装配置](/docs/platform/installation/cli#选择登录方式)中描述的 `cloudflareAccess` 对象。防护变更要求你是该 installation 的所有者、持有保存下来的 recovery 凭据，并且已以 administrator 登录。它们会登出所有用户。在移除防护之前，请先改掉任何依赖该闸门的注册规则。Cloudflare 侧的 application 会被保留，交由你自行清理。
+
+`recover <connection-id>` 在正常登录不可用时恢复一位已有的 administrator。其文件包含 `administratorUserId`、可选的非机密提供方 `configuration`，以及在使用 `--yes` 时带有精确 `issuer` 与 `subject` 的 `expectedIdentity` 对象。可在同一文件中加入 `"admission": {"mode": "restricted"}` 以关闭注册。恢复操作无法打开注册。恢复要求 Cloudflare 的 management/database 权限、原始的 recovery key，以及一次成功的浏览器提供方测试。新增或轮换凭据请用 `--client-secret-env <name>`。
 
 自动化相关内容见 [operator 认证](/docs/reference/cli/platform)。

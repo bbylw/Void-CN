@@ -20,66 +20,69 @@ import Callout from '@/components/docs/Callout.astro';
 | `db`                                       | [数据库](/docs/reference/cli/database)                |
 | `gen`                                      | [代码生成](/docs/reference/cli/generate)              |
 | `secret`、`env`                            | [密钥与环境变量](/docs/reference/cli/secrets)         |
+| `flags`                                    | [特性开关](/docs/reference/cli/flags)                 |
 | `github`、`build`                          | [GitHub 与构建](/docs/reference/cli/github)           |
 | `domain`                                   | [自定义域名](/docs/reference/cli/domains)             |
 | `email`                                    | [邮件](/docs/reference/cli/email)                     |
 | `platform`                                 | [平台安装与管理](/docs/reference/cli/platform)        |
 
+## 颜色输出
+
+`void` 在终端与 CI 中为输出上色。传 `--no-color` 或设置 `NO_COLOR=1` 关闭颜色；传 `--color` 或设置 `FORCE_COLOR=1` 在重定向输出时保留颜色。`NO_COLOR` 优先于 `--color`。该选择同样作用于 `void` 替你运行的命令，例如应用的构建。
+
 ## 速查表
 
-| 命令                              | 用途                                                                    |
-| --------------------------------- | ----------------------------------------------------------------------- |
-| `void deploy`                     | 构建并部署到已配置的平台                                                |
-| `void deploy --skip-migrations`   | 只部署代码，不应用应用或认证的 SQL 迁移                                 |
-| `void deploy --platform cloudflare --preview <name>` | 把静态站点或 SPA 部署到一个 Cloudflare Preview；生产环境不受影响 |
-| `void project preview delete <name> --platform cloudflare` | 删除一个 Cloudflare Preview                              |
-| `void prepare`                    | 生成 `.void` 产物，但不启动 Vite                                        |
-| `void info [--json]`              | 在迁移资源代码之前查看持久化资源的名称                                  |
-| `void gen model <name> [cols...]` | 生成 Drizzle 数据表与 API 路由的脚手架                                  |
-| `void gen route <path>`           | 创建 API 路由                                                           |
-| `void db push`                    | 直接应用 schema，不生成迁移文件                                         |
-| `void db generate`                | 从 schema 变更生成 SQL 迁移                                             |
-| `void db status`                  | 查看本地/远端迁移状态                                                   |
-| `void db reset`                   | 删除并重新应用全部迁移                                                  |
-| `void db seed`                    | 重置本地数据库并写入种子数据                                            |
-| `void db execute <sql>`           | 对数据库执行 SQL（加 `--remote` 则作用于已部署数据库）                  |
-| `void db studio`                  | 打开 Drizzle Studio（加 `--remote` 可连已部署的外部数据库）             |
-| `void db restore --bookmark <b>`  | 把已部署的 D1 数据库恢复到某个还原点（仅直连 Cloudflare）               |
-| `void secret put <name=value>`    | 设置生产环境密钥                                                        |
-| `void secret list`                | 列出生产环境密钥                                                        |
-| `void secret sync <file>`         | 从 dotenv 文件批量上传密钥                                              |
-| `void flags set <key> <value>`    | 创建特性开关或修改它的线上默认值                                        |
-| `void env check [--remote]`       | 校验 `env.ts` schema                                                    |
-| `void env types`                  | 从 `env.ts` 重新生成 `.void/env.d.ts`                                   |
-| `void auth login`                 | 用项目已保存的目标登录，或选择一个目标                                  |
-| `void account login`              | 登录某个 Void 平台                                                      |
-| `void cloudflare login`           | 通过 Void 登录 Cloudflare                                               |
-| `void platform install`           | 在 Cloudflare 上安装企业自己的 Void 平台                                |
-| `void platform security`          | 管理安全审计：扫描模式、模型、额度、问题与告警                          |
-| `void connect <url>`              | 让 CLI 连接到一个 Void 平台；主机名默认使用 HTTPS                       |
-| `void project link`               | 把当前目录关联到一个项目                                                |
-| `void project logs`               | 查看已部署项目的运行时日志                                              |
-| `void project analytics`          | 查看页面浏览、热门页面、来源与 AI/机器人流量（或 `on`/`off`）           |
-| `void project requests`           | 查看请求级别的流量（状态码、方法、耗时）                                |
-| `void project rollback`           | 回滚到上一次部署                                                        |
-| `void project cancel`             | 取消进行中的部署                                                        |
-| `void project zero-trust`         | 查看或覆盖项目的 Zero Trust 防护，或跳过安全扫描                        |
-| `void project security`           | 查看问题与扫描、设置模型与预算、发起扫描、部署前检查代码                |
-| `void project purge-cache`        | 清除全部已缓存页面（Void 平台）                                         |
-| `void build logs`                 | 流式输出、截尾或下载构建日志                                            |
-| `void email status`               | 在你自己的 Cloudflare 账户上查看邮件就绪状态（`--platform cloudflare`） |
-| `void email setup`                | 在你自己的 Cloudflare 账户上配置邮件，无需部署                          |
-| `void email usage`                | 查看本月收件人尝试次数、收件回执与配额                                  |
-| `void email logs`                 | 查看最近的邮件投递记录                                                  |
-| `void email destinations`         | 列出已验证的收件人地址                                                  |
-| `void email allow <address>`      | 添加收件人并发送验证邮件                                                |
-| `void email disallow <address>`   | 把收件人从白名单中移除                                                  |
-| `void email alias [name]`         | 查看共享邮件地址，或为它取一个更短的固定名称                            |
-| `void email domain`               | 在 Cloudflare zone 上用自己的域名收发邮件                               |
-| `void init`                       | 配置新的或已有的项目，包括编码 agent                                    |
-| `void migrate`                    | 更新项目配置                                                            |
-
-`void flags set` 的键由 1–64 个字母、数字、下划线或连字符组成，取值可以是字符串或 JSON 值。请在项目目录中运行该命令，以更新它保存的部署目标。[特性开关](/docs/flags#放量上线)
+| 命令                                                       | 用途                                                                    |
+| ---------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `void deploy`                                              | 构建并部署到已配置的平台                                                |
+| `void deploy --skip-migrations`                            | 只部署代码，不应用应用或认证的 SQL 迁移                                 |
+| `void deploy --platform cloudflare --preview <name>`       | 把静态站点或 SPA 部署到一个 Cloudflare Preview；生产环境不受影响        |
+| `void project preview delete <name> --platform cloudflare` | 删除一个 Cloudflare Preview                                             |
+| `void prepare`                                             | 生成 `.void` 产物，但不启动 Vite                                        |
+| `void info [--json]`                                       | 在迁移资源代码之前查看持久化资源的名称                                  |
+| `void gen model <name> [cols...]`                          | 生成 Drizzle 数据表与 API 路由的脚手架                                  |
+| `void gen route <path>`                                    | 创建 API 路由                                                           |
+| `void db push`                                             | 直接应用 schema，不生成迁移文件                                         |
+| `void db generate`                                         | 从 schema 变更生成 SQL 迁移                                             |
+| `void db status`                                           | 查看本地/远端迁移状态                                                   |
+| `void db reset`                                            | 删除并重新应用全部迁移                                                  |
+| `void db seed`                                             | 重置本地数据库并写入种子数据                                            |
+| `void db execute <sql>`                                    | 对数据库执行 SQL（加 `--remote` 则作用于已部署数据库）                  |
+| `void db studio`                                           | 打开 Drizzle Studio（加 `--remote` 可连已部署的外部数据库）             |
+| `void db restore --bookmark <b>`                           | 把已部署的 D1 数据库恢复到某个还原点（仅直连 Cloudflare）               |
+| `void secret put <name=value>`                             | 设置生产环境密钥                                                        |
+| `void secret list`                                         | 列出生产环境密钥                                                        |
+| `void secret sync <file>`                                  | 从 dotenv 文件批量上传密钥                                              |
+| `void flags set <key> <value>`                             | 创建特性开关或修改它的线上默认值                                        |
+| `void env check [--remote]`                                | 校验 `env.ts` schema                                                    |
+| `void env types`                                           | 从 `env.ts` 重新生成 `.void/env.d.ts`                                   |
+| `void auth login`                                          | 用项目已保存的目标登录，或选择一个目标                                  |
+| `void account login`                                       | 登录某个 Void 平台                                                      |
+| `void cloudflare login`                                    | 通过 Void 登录 Cloudflare                                               |
+| `void platform install`                                    | 在 Cloudflare 上安装企业自己的 Void 平台                                |
+| `void platform security`                                   | 管理安全审计：扫描模式、模型、额度、问题与告警                          |
+| `void connect <url>`                                       | 让 CLI 连接到一个 Void 平台；主机名默认使用 HTTPS                       |
+| `void project link`                                        | 把当前目录关联到一个项目                                                |
+| `void project logs`                                        | 查看已部署项目的运行时日志                                              |
+| `void project analytics`                                   | 查看页面浏览、热门页面、来源与 AI/机器人流量（或 `on`/`off`）           |
+| `void project requests`                                    | 查看最近的请求（状态、耗时、路径、用户代理）                            |
+| `void project rollback`                                    | 回滚到上一次部署                                                        |
+| `void project cancel`                                      | 取消进行中的部署                                                        |
+| `void project zero-trust`                                  | 查看或覆盖项目的 Zero Trust 防护，或跳过安全扫描                        |
+| `void project security`                                    | 查看问题与扫描、设置模型与预算、发起扫描、部署前检查代码                |
+| `void project purge-cache`                                 | 清除全部已缓存页面（Void 平台）                                         |
+| `void build logs`                                          | 流式输出、截尾或下载构建日志                                            |
+| `void email status`                                        | 在你自己的 Cloudflare 账户上查看邮件就绪状态（`--platform cloudflare`） |
+| `void email setup`                                         | 在你自己的 Cloudflare 账户上配置邮件，无需部署                          |
+| `void email usage`                                         | 查看本月收件人尝试次数、收件回执与配额                                  |
+| `void email logs`                                          | 查看最近的邮件投递记录                                                  |
+| `void email destinations`                                  | 列出已验证的收件人地址                                                  |
+| `void email allow <address>`                               | 添加收件人并发送验证邮件                                                |
+| `void email disallow <address>`                            | 把收件人从白名单中移除                                                  |
+| `void email alias [name]`                                  | 查看共享邮件地址，或为它取一个更短的固定名称                            |
+| `void email domain`                                        | 在 Cloudflare zone 上用自己的域名收发邮件                               |
+| `void init`                                                | 配置新的或已有的项目，包括编码 agent                                    |
+| `void migrate`                                             | 更新项目配置                                                            |
 
 平台管理相关内容见[套餐与账户限额](/docs/platform/administration/plans)、[用户与项目](/docs/reference/cli/platform-users)，以及 [AI 日志记录](/docs/reference/cli/platform-users)。
 
@@ -87,7 +90,7 @@ import Callout from '@/components/docs/Callout.astro';
 
 文档里为了简洁统一写作 `void`。在 package scripts 之外，需要用你的包管理器来调用它：`npx void`、`pnpm void`、`yarn void`、`bunx void` 或 `vpx void`。
 
-CLI 需要 Node.js 24.22+ 或 26.12+。`npx`、`bunx` 和 package scripts 使用你 `PATH` 上的 `node`；`vpx` 使用 `.node-version` 中声明的版本。
+CLI 需要 Node.js 24.22+ 或 26.12+。`npx`、`bunx` 和 package scripts 使用你 `PATH` 上的 `node`；`vpx` 使用 `.node-version` 中声明的版本。`void init` 会把这个版本范围写入新应用 `package.json` 的 `engines.node`；在工作区成员中，以及当应用或其上一级目录已经选定 Node.js 版本时，它会省略该范围。
 
 你也可以把 `./node_modules/.bin` 加入 `PATH`，这样在应用根目录下就能直接调用 `void`。
 
@@ -108,6 +111,20 @@ void <group> help <command>
 ```
 
 用 `void --help` 查看命令列表，或用 `void deploy --help` 查看某个具体命令。不需要登录或配置项目也能查看帮助。
+
+不带命令直接运行某个组，例如 `void db`，在终端中会打开该组命令的菜单；其他情况下则打印该组的帮助。
+
+## 选项与错误
+
+选项以 `--name value` 或 `--name=value` 的形式取值。选项重复出现时，以最后一个为准。重复在很可能是笔误的场景下会报错：例如 `void deploy --project` 这类选项，以及 `void project team`、`void project zero-trust`、`void project security`、`void project analytics`、`void platform config` 的所有选项，还有平台 operator 命令。自由文本可以以 `-` 开头，如 `--reason "-scanner down"` 或 `void flags set beta -off`；负数同样如此。其他以 `-` 开头的值需要用 `=` 形式，如 `--output=-x`；或者在该参数前加 `--`。空参数——例如 `void project delete "$NAME"` 中未设置的变量——属于错误而不是缺失，除非该参数是自由文本，如 `void flags set label ""`。
+
+`void` 把错误信息写到 stderr 并以状态码 1 退出。失败的 `void deploy` 构建则以构建自身的状态码退出；在 Void 平台部署过程中中断 `void deploy` 会以 130 退出。命令行任意位置带上 `--json` 时，命令行错误会作为一个 JSON 对象写到 stderr；有 JSON 输出的命令失败时同样如此，脚本可以读取。没有 JSON 输出的命令会以相同方式拒绝 `--json`。进度与警告也可能出现在 stderr；错误是其中的最后一行。一个例外：`void deploy --preview --json` 会把部分部署失败以文本输出，因此请读取它的退出状态。
+
+```json
+{ "error": "invalid_command", "message": "db: Unknown option '--bogus'." }
+```
+
+API 错误保留自身的 `error` 代码，并附带 `status` 等详细信息。
 
 ## 环境变量
 

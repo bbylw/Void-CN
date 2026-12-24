@@ -24,7 +24,7 @@ void platform deployment migrate-assets <id> [--cursor <cursor>] [--plan|--yes]
 void platform deployment logs <id> [--since <time>] [--cursor <cursor>] [--limit <n>] [--follow]
 ```
 
-默认是最后一小时、由最旧开始、最多 100 条记录。`--since` 接受 `10m`、`2h`、`1d` 这样的时长、一个 ISO 日期或 epoch 毫秒。`--limit` 取值 1 到 500，并把响应中的 `nextCursor` 作为 `--cursor` 传入以读取下一页。
+默认是最后一小时、由最旧开始、最多 100 条记录。`--since` 接受 `10m`、`2h`、`1d` 这样的时长、一个 ISO 日期或 epoch 毫秒。`--limit` 取值 1 到 500，并把响应中的 `nextCursor` 作为 `--cursor` 传入以读取下一页。不带 `--json` 时，日志与异常消息保留颜色、制表符与换行；其他终端转义序列会被移除，行为与 `void logs` 一致。
 
 `--follow` 会读完剩余的页，并每两秒检查一次新日志，直到你按下 Ctrl+C。它会检查五分钟的窗口重叠以捕捉延迟到达的记录，并抑制重复的行。更晚到达的记录可能需要之后再做一次历史查询。如果某个窗口超过 10,000 条记录，跟踪会以错误停止；这时请改用范围更小的历史查询。
 
@@ -37,7 +37,7 @@ void platform build show <id>
 void platform build logs <id> [--since <sequence>] [--limit <n>] [--follow]
 ```
 
-构建日志从序号 `0` 开始，一次最多返回 500 行。把返回的 `lastSeq` 作为 `--since` 可继续读取；`--limit` 接受 1 到 500。获取 container 日志需要启用托管构建。GitHub Actions 构建返回的是一个外部日志 URL。
+构建日志从序号 `0` 开始，一次最多返回 500 行。把返回的 `lastSeq` 作为 `--since` 可继续读取；`--limit` 接受 1 到 500。获取 container 日志需要启用托管构建。GitHub Actions 构建返回的是一个外部日志 URL。不带 `--json` 时，日志行保留颜色；其他终端转义序列会被移除，行为与 `void build logs` 一致。
 
 跟踪会在构建进入终态之后等待最后的日志。如果两分钟内无法确认完成，命令以错误退出。
 
@@ -51,8 +51,9 @@ void platform system health
 void platform system cli-versions
 void platform system asset-migrations [--page <n>] [--limit <n>]
 void platform system events [--page <n>] [--limit <n>]
-void platform system backfill-queue-tokens
+void platform system backfill-queue-tokens [--cursor <opaque-cursor>]
 void platform system sandbox-drain [--cursor <opaque-cursor>]
+void platform system materialize-durable-snapshots [--cursor <opaque-cursor>]
 void platform system rotate-proxy-tokens [--project <id> | --all]
 ```
 
@@ -60,11 +61,17 @@ void platform system rotate-proxy-tokens [--project <id> | --all]
 
 `asset-migrations` 清点已存储的部署 assets，并报告 `needsMigration` 与 `invalid` 的数量。请使用响应中的分页字段读完全部条目。
 
-`events` 显示变更的操作者、对象与结果。pending 的事件表示结果尚未记录。预览与会话登录/登出不会生成这些事件。`backfill-queue-tokens` 修复缺少认证 token 的较早队列条目，并支持在应用修复之前先 `--plan`。
+`events` 显示变更的操作者、对象与结果。pending 的事件表示结果尚未记录。预览与会话登录/登出不会生成这些事件。`backfill-queue-tokens` 修复较早版本平台写入的队列条目：补上缺失的认证 token，并在各队列的计划 CPU 与子请求限额缺失或过期时设置它们。`--plan` 会在 `limitUpdates` 中列出将获得新限额的条目。在从一个未对队列应用限额的版本[升级](/docs/platform/installation/maintenance#升级平台)之后运行一次即可。每次运行最多检查 200 个队列条目；结果不是 `complete` 时，把 `nextCursor` 作为 `--cursor` 传入继续。
 
 `sandbox-drain` 移除遗留的、由租户拥有的 Sandbox 资源。用 `--plan` 预览、用 `--yes` 应用，然后把 `nextCursor` 作为 `--cursor` 传入以继续。清理期间应用流量保持暂停。
 
-`rotate-proxy-tokens` 为项目在当前线上 Worker 以及为回滚保留的 Worker 上换发新的平台凭据，无需重新部署。当某台为回滚保留的 Worker 的 author 已无部署权限时，它保留旧凭据。用 `--project <id>` 指定单个项目，或用 `--all` 覆盖全部项目，配合 `--plan` 预览、`--yes` 应用。只传 `--plan` 会列出所有仍在进行的轮换。每次运行处理一个有上限的批次，其余由平台在后台完成；每个项目的轮换约需 6 分钟，若同时有部署在跑则更久。请用 `--plan` 检查进度，直到没有 pending 或 failed。在某次轮换仍在进行时再次带 `--project` 或 `--all` 运行 `--yes`，会为该项目多启动一次轮换。轮换完成后，旧凭据即刻失效。每次轮换都会为项目的线上 Worker 启动一个新版本，因此 WebSocket 连接会重连一次。
+`materialize-durable-snapshots` 把每个带 Durable Objects、WebSocket 路由或 `void/live` 的发布所保存的代码，复制回升级到共享 Worker 模块存储之前平台发布时使用的布局。在把平台回滚到这类发布之前运行它，否则回滚和切换到升级后保存的 Durable Object 发布都会失败。用 `--plan` 预览、用 `--yes` 应用，然后把 `nextCursor` 作为 `--cursor` 传入，直到 `complete` 为 true。每次运行最多复制约四分钟。未复制完的发布，或 R2 读取/写入失败的发布，会在下一次运行继续。保存的代码缺失、与记录的摘要不符，或复制位置已存有其他字节的发布会被报告并跳过——再次带 `--cursor` 运行无法修复这种情况。不带 `--cursor` 重新运行即可从头重试每个被报告的发布。
+
+用 `rotate-proxy-tokens` 为项目替换平台凭据，无需重新部署代码。它更新线上 Worker，以及作者仍有部署权限的保留回滚 Worker。其他保留回滚 Worker 保持旧凭据。
+
+1. 选择 `--project <id>` 或 `--all`，用 `--plan` 预览。
+2. 用 `--yes` 应用。平台启动一个批次，在后台完成剩余工作。每个项目通常约六分钟，部署进行中会更久。它的线上 Worker 会获得一个新版本，WebSocket 重连一次。
+3. 单独用 `--plan` 检查进度，直到没有 pending 或 failed 的轮换。轮换进行中再次应用会排下一次轮换。轮换完成后，旧凭据停止生效。
 
 维护你这套安装的 Worker 请使用[平台 lifecycle 命令](/docs/reference/cli/platform-installation)。
 

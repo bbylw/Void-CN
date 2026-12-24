@@ -1,0 +1,77 @@
+---
+title: Artifacts
+description: 用 Cloudflare Artifacts 从路由创建 Git 存储库，并签发仅对该存储库有效的 repo 级 token。
+---
+
+假设你的应用给每个用户一个可通过 Git 克隆、编辑并推回的 notebook。Void 路由可以用 [Cloudflare Artifacts](https://developers.cloudflare.com/artifacts/) 创建存储库，并向用户签发仅对该存储库有效的 token。应用本身不持有 Cloudflare API token。
+
+Artifacts 在所有 Workers 套餐上均可使用，包括 Free。
+
+## 添加绑定
+
+在 `void.config.ts` 中声明绑定：
+
+```ts
+import { defineConfig } from 'void/config';
+
+export default defineConfig({
+  cloudflare: {
+    artifacts: [{ binding: 'ARTIFACTS', namespace: 'notebooks' }],
+  },
+});
+```
+
+namespace 对应用的存储库分组。Cloudflare 在创建第一个存储库时一并创建它。运行 `void prepare` 或启动开发服务器，生成 `c.env.ARTIFACTS` 的类型。
+
+## 创建存储库并签发 token
+
+下面这个路由创建当前登录用户的 notebook，并返回带写入 token 的 Git remote：
+
+```ts
+// routes/api/notebook.ts
+import { defineHandler } from 'void';
+import { requireAuth } from 'void/auth';
+
+export const POST = defineHandler(async (c) => {
+  const user = requireAuth(c);
+  const created = await c.env.ARTIFACTS.create(`notebook-${user.id}`, {
+    setDefaultBranch: 'main',
+  });
+  return c.json({ remote: created.remote, token: created.token });
+});
+
+export const GET = defineHandler(async (c) => {
+  const user = requireAuth(c);
+  using repo = await c.env.ARTIFACTS.get(`notebook-${user.id}`);
+  const token = await repo.createToken('read', 3600);
+  return c.json({ token: token.plaintext, expiresAt: token.expiresAt });
+});
+```
+
+`create()` 返回初始 token 的唯一副本，因此需要当场返回或保存。remote 不会变化，因此 `GET` 只签发一个一小时后过期的全新读取 token。`using` 在处理器返回时释放存储库句柄。克隆优先使用读取 token，仅在要推送的会话中签发写入 token。
+
+用 remote 与 token 克隆：
+
+```bash
+git -c http.extraHeader="Authorization: Bearer $TOKEN" clone "$REMOTE" notebook
+```
+
+该 token 是存储库凭据。不要放进 Git 配置、源码文件或日志。`repo.revokeToken(id)` 提前吊销某个 token，`repo.fork(name)` 复制存储库，`c.env.ARTIFACTS.delete(name)` 删除存储库。全部方法见[绑定参考](https://developers.cloudflare.com/artifacts/api/workers-binding/)。
+
+## 本地开发
+
+开发服务器与 [`void/testing`](/docs/testing) 使用 Cloudflare 的本地 Artifacts 模拟器，因此无需 Cloudflare 登录。安装 Git 2.32 或更高版本。本地存储库与已部署的存储库相互独立，remote 是一个 loopback HTTP URL，只在开发服务器运行期间有效。开发服务器会警告该绑定使用模拟器。给绑定加上 `remote: false` 可消除警告；加 `remote: true` 则改用已部署的存储库。
+
+## 部署
+
+`void deploy --platform cloudflare` 绑定你声明的 namespace。Workers Free 包含每天 1,000 次 Artifacts 操作与 100 MB 账户存储。Workers Paid 包含每月 10,000 次操作与 1 GB，超出部分另行计费。见 [Artifacts 定价](https://developers.cloudflare.com/artifacts/platform/pricing/)。
+
+## Void 平台
+
+平台管理员[开启 Artifacts](/docs/reference/cli/platform-installation)后，Void 平台才会绑定 `cloudflare.artifacts`。向未开启 Artifacts 的平台部署会在构建前失败。
+
+每个绑定在你的项目中拥有各自的 namespace，平台会忽略 `namespace`。代码无需改动：`create()`、`get()`、`fork()`、`delete()`、`createToken()` 与 `revokeToken()` 如上工作，其他项目的存储库不可见。
+
+删除项目会删除它的存储库。把项目转给其他所有者时，会吊销为其存储库签发的所有 token，包括转让后刚签发的；因此吊销完成后再签发新 token。平台在后台分批执行这两项操作，避免耗尽账户的 Cloudflare API 限额：少量存储库需要几分钟，数千个需要一小时或更长。
+
+所有项目共享平台账户的 Artifacts 额度，平台暂未设置按套餐的限额。在 Workers Free 上，一个繁忙项目可能耗尽所有人共享的每日 1,000 次操作。运行带 Artifacts 的平台请使用 Workers Paid。

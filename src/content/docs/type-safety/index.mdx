@@ -4,7 +4,6 @@ description: Void 从数据库 schema、路由处理器与页面 loader 推断�
 ---
 
 import Callout from '@/components/docs/Callout.astro';
-import ApiTable from '@/components/docs/ApiTable.astro';
 
 ## 类型管道
 
@@ -168,7 +167,9 @@ const { slug } = c.req.param() as PageParams<'/posts/[slug]'>;
 ```ts
 // pages/admin/payments.server.ts
 import { defineHandler } from 'void';
+
 import { z } from 'zod';
+
 import { listPayments } from '../../lib/payments';
 
 export const query = z.object({
@@ -210,12 +211,30 @@ const query = usePageQuery<'/admin/payments'>();
 function showPending() {
   return router.visit({
     pathname: '/admin/payments',
-    query: { ...query, status: 'pending', page: 1 },
+    query: (previous) => ({ ...previous, status: 'pending', page: 1 }),
   });
 }
 ```
 
+`previous` 是页面当前的 query，类型为 `usePageQuery()` 返回的类型。更新函数只能指向当前屏幕上的页面，其结果会按 schema 输入进行检查。当 schema 把输入解析成不同的输出值时，`previous` 持有的是输出，而更新函数返回的是输入值。
+
+使用 `queryDefaults` 可以让等于默认值的键不出现在 URL 中：
+
+```ts
+import { routeUrl } from 'void/routes';
+
+routeUrl('/admin/payments', {
+  query: { status: 'paid', page: 1 },
+  queryDefaults: { page: 1 },
+});
+// /admin/payments?status=paid
+```
+
+默认值需显式传入。Void 不在浏览器中运行 query schema。只有 schema 允许省略的键才能设置默认值。默认值与写入 URL 的字符串比较，因此 `queryDefaults: { page: '2' }` 同样匹配 `page: 2`；数组值按顺序匹配。`routeUrl()` 接受的是 query 对象而不是函数，`Link` 把构建好的 URL 作为 `href`。函数式更新请使用 `router.visit()`。
+
 对于 `?status=paid`，`query.page` 是 schema 转换后的数字 `1`。如果没有 `exposeQuery`，或 schema 没有返回普通对象，页面看到的是原始 URL 值。
+
+导出了 [`clientProps`](/docs/pages-routing/loaders) 的页面可以在客户端导航时跳过 loader。它的 query 类型也包含原始 URL 值。例如，URL 省略 `page` 且 loader 未运行时，`query.page` 为 `undefined`。
 
 在预渲染页面上，`usePageQuery()` 反映的是构建时的结果：空 query 或 expose schema 的默认值。如果需要访客当前的 URL，请读取 `useRouter().query`。
 
@@ -239,6 +258,7 @@ Void 不会从文件名推断这个返回类型，需要显式标注才能发现
 
 ```ts title="void.config.ts"
 import { defineConfig } from 'void/config';
+
 import type { RouteUrl } from 'void/routes';
 
 export default defineConfig({
@@ -262,6 +282,7 @@ export default defineConfig({
 
 ```tsx
 import { Link } from '@void/react';
+
 import { routeUrl } from 'void/routes';
 
 <Link href="/about">关于</Link>
@@ -282,6 +303,8 @@ const activityUrl: RouteUrl = `${routeUrl('/users/[id]', { params: { id: userId 
 站内请使用绝对路径，例如 `/settings`。在当前页面上，`?page=2` 与 `#comments` 也可以使用。对于 `/café menu` 这样的静态路径，可以使用原文本或它的大写百分号编码（`/caf%C3%A9%20menu`）。外部链接接受 `http://`、`https://`、`mailto:` 与 `tel:`。
 
 只能由根级动态路由（`/[slug]`、`/[...slug]`、`/[...]`）处理的 URL 必须改用 `routeUrl()`，例如 `routeUrl('/[...slug]', { params: { slug: 'dashboard' } })`；其他已声明路由仍然接受被检查的字符串。自定义 404 页面请使用 `_not-found`。
+
+被 [`routing.rewrites`](/docs/edge/rewrites) 来源匹配的 URL 同样计入，因此 `/~:username` 这条 rewrite 会让 `/~ada` 成为有效链接。`routeUrl()` 仍然只接受路由模式。匹配所有路径的来源（如 `/:slug` 或 `/*`）不会让所有 URL 都有效，fallback 与重定向也不新增 URL。
 
 字符串检查依赖 TypeScript 的模板字符串类型，它不会校验单个动态段的取值：`/users/[id]` 同样接受 `/users/` 与 `/users/42/edit`。因此优先用 `routeUrl()` 编码参数，并在运行时校验不可信的 URL。
 
@@ -367,9 +390,11 @@ export default defineMiddleware(async (c, next) => {
 
 此后在任何地方 `c.get("requestId")` 都返回 `string`，无需类型断言。来自多个文件的多次扩展会被合并。
 
+Hono 中间件添加到 Hono `ContextVariableMap` 的变量也有类型。例如配合 `hono/secure-headers` 的 [`secureHeaders`](https://hono.dev/docs/middleware/builtin/secure-headers)，`c.get("secureHeadersNonce")` 返回 `string | undefined`。
+
 ## 自定义绑定类型
 
-对于 Cloudflare 原生部署，把绑定声明在 `void.config.ts` 中即可获得 `c.env` 上的类型。例如添加一个限流器：
+在 `void.config.ts` 中声明绑定即可获得 `c.env` 上的类型。例如添加一个[限流器](/docs/rate-limiting)。Void 平台[支持部分绑定](/docs/cloudflare-platform-support)，你自己的 Cloudflare 账户支持全部绑定：
 
 ```ts title="void.config.ts"
 import { defineConfig } from 'void/config';
@@ -428,6 +453,16 @@ declare module 'void' {
 ```
 
 如果你已经有 TypeScript 配置，运行 `void init --tsconfig` 可以在保留现有设置的前提下加入 Void 类型。
+
+Void 的选项同样适用于 `"exactOptionalPropertyTypes": true`。可选选项接受 `undefined`，并将其与省略该选项同等对待，因此可以直接传入可能缺失的值，无需在条件中展开：
+
+```ts
+import { fetch } from 'void/client';
+
+declare const signal: AbortSignal | undefined;
+
+await fetch('/api/users', { signal });
+```
 
 <Callout type="tip" title="在 CI 中生成类型">
   在 CI 中或全新克隆之后运行 `void prepare`，或者让 `vite dev` / `vite build` 在正常的应用流程中生成

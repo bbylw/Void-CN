@@ -5,7 +5,7 @@ description: 用 _not-found 与 _error 组件在应用的布局与导航内展�
 
 import Callout from '@/components/docs/Callout.astro';
 
-页面缺失或加载失败时，应用的导航与布局依然可见。在 `pages/` 中添加 `_not-found` 与 `_error` 组件即可，两者都会收到带 `status` 与 `message` 的 `error` prop：
+页面缺失或加载失败时，应用的导航与布局依然可见。在 `pages/` 中添加 `_not-found` 与 `_error` 组件即可，两者都会收到带 `status`、`message`，以及可供访客提供给你的参考 `id` 的 `error` prop：
 
 ```tsx title="React"
 // pages/_error.tsx（也可以是 pages/_not-found.tsx）
@@ -16,6 +16,7 @@ export default function ErrorPage({ error }: ErrorPageProps) {
     <main>
       <h1>{error.status}</h1>
       <p>{error.message}</p>
+      <p>Reference: {error.id}</p>
       <a href="/">回首页</a>
     </main>
   );
@@ -34,6 +35,7 @@ defineProps<ErrorPageProps>();
   <main>
     <h1>{{ error.status }}</h1>
     <p>{{ error.message }}</p>
+    <p>Reference: {{ error.id }}</p>
     <a href="/">回首页</a>
   </main>
 </template>
@@ -47,7 +49,12 @@ defineProps<ErrorPageProps>();
   let { error }: ErrorPageProps = $props();
 </script>
 
-<main><h1>{error.status}</h1><p>{error.message}</p><a href="/">回首页</a></main>
+<main>
+  <h1>{error.status}</h1>
+  <p>{error.message}</p>
+  <p>Reference: {error.id}</p>
+  <a href="/">回首页</a>
+</main>
 ```
 
 ```tsx title="Solid"
@@ -59,11 +66,20 @@ export default function ErrorPage(props: ErrorPageProps) {
     <main>
       <h1>{props.error.status}</h1>
       <p>{props.error.message}</p>
+      <p>Reference: {props.error.id}</p>
       <a href="/">回首页</a>
     </main>
   );
 }
 ```
+
+| 字段      | 内容                                                                                                                |
+| --------- | ------------------------------------------------------------------------------------------------------------------- |
+| `status`  | HTTP 状态码，例如 `404` 或 `500`。                                                                                  |
+| `message` | 可安全展示的消息。生产环境中意外失败显示 `Internal Server Error`。                                                  |
+| `id`      | 本次失败的参考标识。Cloudflare 上服务端错误使用请求的 `cf-ray`；其他平台以及浏览器失败则是随机的 16 位十六进制 id。 |
+| `origin`  | 服务端失败时为 `'server'`；在浏览器中渲染或加载代码失败时为 `'browser'`。                                           |
+| `stack`   | 堆栈跟踪，仅开发环境提供。                                                                                          |
 
 ## 缺失的页面
 
@@ -81,9 +97,11 @@ export const loader = defineHandler((c) => c.notFound());
 
 ## 失败的页面
 
-`_error` 处理 loader 与渲染的意外失败。生产环境中，访客只会看到通用消息，错误细节留在你的服务端日志里；开发环境会显示错误消息。
+`_error` 处理中间件、loader 与渲染中的意外失败。生产环境中，访客看到 `Internal Server Error`，错误细节留在你的服务端日志里；开发环境会显示错误消息与堆栈。
 
-到达客户端边界的 action 错误会保留自己的 HTTP 状态与可对外的消息。要在表单内联处理失败，参见[Action 与表单](/docs/pages-routing/actions-and-forms)。
+页面请求上中间件抛出错误时，Void 渲染根 `_error`，不运行页面 loader，文档加载与客户端导航都如此。
+
+到达客户端边界的 action 错误会保留自己的 HTTP 状态、可对外的消息与 `origin: 'server'`。要在表单内联处理失败，参见[Action 与表单](/docs/pages-routing/actions-and-forms)。
 
 ## HTTP 异常
 
@@ -100,7 +118,11 @@ export const loader = defineHandler(() => {
 
 最近的 `_error` 会收到 `{ status: 403, message: 'Your account is suspended' }`，响应也使用 HTTP `403`。文档请求与客户端页面导航都是如此。请只使用适合展示给访客的消息。
 
-状态要用 4xx 或 5xx，`404` 会走 `_not-found`。如果中间件在 loader 之前抛出，Void 会显示根错误组件并跳过 loader；没有可用的错误组件时，Void 返回该异常自身的响应。
+页面也可以在渲染时抛出 `HTTPException`，例如说明哪个服务不可用。无论页面在服务端还是浏览器中渲染，`_error` 都显示相同的状态与消息。浏览器中响应已经发出，因此异常不会改变 HTTP 状态，`origin` 为 `'browser'`。
+
+以 `HTTPException` 拒绝的 [deferred prop](/docs/pages-routing/loaders#deferred-props)，在页面抛出其错误时行为相同。React 中 `use()` 会替你抛出；Vue、Svelte 与 Solid 在模板中调用一个会抛出该 prop `error` 的函数——组件的 setup 代码运行时 props 可能仍在加载。
+
+状态要用 4xx 或 5xx，`404` 会走 `_not-found`。浏览器中渲染时页面抛出的 `404` 会显示最近的 `_error`，带上状态 `404` 与你的消息，因此缺失数据应在 loader 中检查。如果中间件在 loader 之前抛出，Void 会显示根错误组件并跳过 loader；没有根错误组件时，Void 返回该异常自身的响应。
 
 错误组件只在页面的 GET 与 HEAD 请求上处理这些异常，API 路由与 action 保持各自的错误处理。想发送自定义响应，返回 `c.text()` 或 `c.json()`；想把访客送到别处，可以[抛出重定向](/docs/integrations/hono)。所有决定响应状态的检查必须在 deferred 流式渲染开始之前完成。
 
@@ -110,7 +132,52 @@ Void 会在 `_error` 文件所在及上层目录的布局中渲染错误，包�
 
 ## 嵌套错误
 
-把错误组件放进子目录，即可自定义那一段区域的展示。Void 使用最近的一个，并保留它周围的布局。如果某个布局本身失败，就由该布局之外的错误组件处理；如果错误组件自己也失败，Void 会尝试更外层的，最后使用内置的错误页。
+把错误组件放进子目录，即可自定义那一段区域的展示。Void 使用最近的一个，并保留它周围的布局。如果某个布局本身失败，就由该布局之外的错误组件处理；如果错误组件自己也失败，Void 会尝试更外层的，最后使用兜底屏幕。
+
+## 兜底屏幕
+
+没有任何错误组件可以渲染时——例如根布局或根 `_error` 失败，或应用没有 `_error`——Void 显示兜底屏幕。无论服务端还是浏览器失败，外观相同：状态码、失败来自服务端还是浏览器、重试或回首页的链接、可复制的参考 `id` 及复制按钮。开发环境还会显示失败位置、消息与堆栈，保存修复后会重新加载页面。
+
+浏览器中，渲染之前失败的页面显示 `_error` 或兜底屏幕。事件处理器中的错误保留页面原地，由框架惯用方式处理，因此用户输入不会丢失。React、Svelte 与 Solid 中其他错误（如 effect 或稍后渲染的组件中的错误）仍交给最近的 `_error`。Vue 中页面挂载之后的错误也保留页面原地，例如 hook、指令或稍后出现的组件中的错误；渲染失败的模板即使在页面挂载之后仍显示 `_error`，因为 Vue 在屏幕上不留下它的内容。你的 Vue[应用设置](/docs/reference/api/pages#vue-应用设置)中的 `app.config.errorHandler` 对每个错误仍然运行，渲染失败的页面仍显示兜底屏幕。
+
+要用自己的页面替换服务端屏幕，添加 `public/500.html`。Void 对失败的页面请求以 `500` 状态提供它。浏览器保留 Void 的屏幕，因为静态页面无法展示参考标识。
+
+## 页面加载失败
+
+客户端导航期间，页面代码可能加载失败，例如部署移除了已打开标签页所期望的文件，或网络中断。Void 随后把该页面作为新文档加载一次。如果几秒内再次失败，显示 `_error`；没有则显示兜底屏幕。这也覆盖首次页面加载以及没有错误组件的应用。Void 把这次重载记录在会话存储中。浏览器阻止存储且首次加载失败时，Void 跳过重载，直接显示 `_error` 或兜底屏幕，避免页面陷入重载循环。
+
+## 错误上报
+
+到达错误组件或兜底屏幕的每个错误都带有它展示的 `id`，方便你找到对应的上报记录。
+
+服务端上，Void 用 [`void/log`](/docs/reference/api/resources#日志) 为每次失败向控制台写一行 JSON，[Cloudflare Workers Logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/) 会采集：
+
+```json
+{
+  "msg": "page request failed",
+  "id": "8a1b2c3d4e5f6789-SJC",
+  "origin": "server",
+  "status": 500,
+  "path": "/account",
+  "error": { "name": "Error", "message": "D1_ERROR: no such table: users", "stack": "..." }
+}
+```
+
+浏览器中，Void 把错误组件捕获的、或没有错误组件能渲染的每次失败交给 [`reportError()`](https://developer.mozilla.org/docs/Web/API/Window/reportError)，id 挂在错误的 `pageErrorId` 上。无法挂属性的抛出值（如字符串或冻结的错误）会作为携带 id 的 `Error` 的 `cause` 传入。浏览器把它记入控制台并派发 `error` 事件，因此采集未捕获错误的监控工具也能收到。要自行上报，在应用的浏览器代码中监听该事件：
+
+```ts
+window.addEventListener('error', (event) => {
+  const id = (event.error as { pageErrorId?: string } | null)?.pageErrorId;
+  if (id) {
+    void fetch('/api/client-errors', {
+      method: 'POST',
+      body: JSON.stringify({ id, message: String(event.error) }),
+    });
+  }
+});
+```
+
+Vue 中，你的[应用设置](/docs/reference/api/pages#vue-应用设置)里的 `app.config.errorHandler` 也会收到被页面错误组件捕获的错误。
 
 边界组件不定义路由，因此 `/error` 与 `/not-found` 仍可作为普通页面使用。它们支持 `.dev` 与 `.prod` 变体，但没有 loader、action 或 `layout` 导出。
 

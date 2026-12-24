@@ -20,7 +20,43 @@ void platform project list --user <user-id>
 void platform project show <project-id>
 ```
 
-项目详情包含资源、域名，以及近期的构建与部署。[命令参考](/docs/reference/cli/platform)还涵盖停用与恢复用户、删除项目、移除账户。
+项目详情包含资源、域名，以及近期的构建与部署。[审计日志](#项目审计日志) 显示是谁改动了项目。[命令参考](/docs/reference/cli/platform)还涵盖停用与恢复用户、删除项目、移除账户。
+
+### 已删除项目的名称
+
+项目的 slug 既是它的主机名、为其登记的 OAuth 回调，也是共享邮件域名上的邮箱别名。项目删除后，Void 会保留它的 slug 与邮箱别名 30 天，避免下一个占用该名称的人收到它的流量或邮件。这段时间内，只有原所有者或平台管理员可以用该名称创建项目或设置邮箱别名；其他人会被告知保留到期的日期。
+
+要在保留期结束后阻止名称被占用，以平台管理员身份登录，用该 slug 创建一个占位项目。
+
+### 项目审计日志
+
+每个项目都有一条审计日志，记录谁改动了它的团队、secret、数据库 URL 与安全设置，以及谁删除了它。按项目 ID 读取，最新在前：
+
+```sh
+void platform project audit-log <project-id>
+void platform project audit-log <project-id> --page 2
+```
+
+项目删除后审计日志仍然保留，因此仍能查明是谁删除了它、以及之前有哪些改动。每条记录显示项目当时的 slug 与操作者：一名用户、一名平台管理员，或 Void 自身（例如预览到期时）。
+
+| 改动                                                                   | 记录内容               |
+| ---------------------------------------------------------------------- | ---------------------- |
+| 邀请、加入、离开、角色变更与成员移除                                   | 成员，以及适用时的角色 |
+| 项目转移给其他所有者                                                   | 新所有者与原所有者     |
+| secret 设置或删除                                                      | secret 名称            |
+| 设置数据库 URL                                                         | 记录其发生了变更       |
+| [Zero Trust 防护](/docs/platform/administration/zero-trust) 开启或关闭 | 改动者                 |
+| 项目每月安全扫描额度变更                                               | 旧额度与新额度         |
+| 公开项目的请求及其结果                                                 | 请求与到达的状态       |
+| 项目被删除                                                             | 删除者                 |
+
+secret 值与数据库 URL 永不记录。
+
+### 平台管理员
+
+先让对方登录平台。在管理后台打开 **Users**，选择其账户，在 **Platform role** 下选择 **Administrator**。保存角色后请对方登录管理后台。选择 **User** 即可移除管理员访问权限。
+
+终端方式：`void platform user role <user-id> admin` 或 `void platform user role <user-id> user`。加 `--plan` 可预览改动。Void 至少保留一位活跃管理员。
 
 ### 项目团队
 
@@ -28,7 +64,16 @@ void platform project show <project-id>
 
 待处理的邀请会一直可见，直到被接受或撤销。如果邀请无法通过邮件发出，把它的 ID 告诉对方，让其用 `void project team accept <invitation-id>` 接受。
 
-移除协作者或管理员、把 TA 改为只读、或停用/删除 TA 的账户，都会[替换该项目的平台凭据](/docs/project-collaboration)，与 CLI 的行为一致。
+移除协作者或管理员、把 TA 改为只读、或停用/删除 TA 的账户，都会[替换该项目的平台凭据](/docs/project-collaboration#变更或移除访问权限)，与 CLI 的行为一致。
+
+### 保留的项目名称
+
+项目的 slug 同时是应用域名下的主机名与共享邮件域名上的邮箱，因此 Void 会拒绝那些容易被误认为平台或公司的名称。除 `api`、`www`、`postmaster` 等通用名外，新项目与邮箱别名不能使用：
+
+- 角色名：`ceo`、`finance`、`helpdesk`、`hr`、`it`、`legal`、`payroll`、`people`；
+- 本安装 API、后台、代理与邮件网关主机名在应用域名下的标签。例如应用域名为 `apps.example.com`、API 在 `void.apps.example.com` 时，没有项目可以命名为 `void`。
+
+已有项目保留其名称与邮件。要保留其他名称，以平台管理员身份登录，用该 slug 创建一个占位项目。
 
 ### AI 日志
 
@@ -63,7 +108,7 @@ void platform project owner <project-id> <new-owner-user-id> --plan
 void platform project owner <project-id> <new-owner-user-id> --yes
 ```
 
-预览会显示两位所有者、他们的计划与停用状态、阻塞项，以及路由和用量计数器的变化。请等待进行中的回滚与构建完成。对于普通的活跃部署，要么等待，要么用 `void platform deployment cancel <id>`；回滚部署无法取消。托管的 Sandbox 控制器同样会阻塞转移，直到它的清理完成，即使当前没有 Sandbox 容器在运行；预览会指明它所属的部署。
+预览会显示两位所有者、他们的计划与停用状态、阻塞项，以及路由和用量计数器的变化。如果新所有者拥有的项目数已达到其计划的[项目限额](/docs/platform/administration/plans#项目限额)，预览会把这一点列为阻塞项，转移被拒绝。私密预览计入所有者的 10 个预览额度，不计入项目限额。请等待进行中的回滚与构建完成。对于普通的活跃部署，要么等待，要么用 `void platform deployment cancel <id>`；回滚部署无法取消。平台按项目拆分控制器之前的部署产生的 Sandbox 控制器，同样会阻塞转移，直到清理完成，即使当前没有 Sandbox 容器在运行；预览会指明它所属的部署。项目自身的 Sandbox 控制器不阻塞：转移会把它移交给新所有者，重启项目正在运行的沙箱，并释放原所有者的沙箱额度。若这一步失败，转移会报告未完成收敛；重试转移即可。
 
 转移之后，原所有者成为项目管理员。已有的项目级 CI 部署凭据会被撤销，需要由新所有者重新创建。新所有者的计划与限额立即生效；它的 AI 日志默认值通常也在 2 分钟内生效，除非项目有自己的设置。
 

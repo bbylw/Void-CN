@@ -63,4 +63,7 @@ export const revalidate = 3600;
 
 - 预渲染在每次部署时执行一次，发生在流量切到新版本之前。预渲染好的页面会缓存在边缘。
 - 只有 revalidate TTL 为正数的路径会被预渲染（TTL 为 `0` 会被跳过）。
-- 预渲染失败只会记录日志，永远不会阻塞部署。页面会在第一个请求到达时照常渲染。
+- 预渲染失败永远不会阻塞部署。失败的页面或耗时超过 30 秒的页面会带警告跳过，在第一个请求到达时渲染。
+- 会重定向的页面（例如把未登录访客导向 `/login`）不会被预渲染或缓存，每个访客都会收到重定向。
+- Content Security Policy 使用 nonce 的页面不会被预渲染或缓存；设置了 [`csp`](/docs/pages-routing/content-security-policy) 后，这类页面每次请求都渲染。
+- 一次部署最多预渲染 1,000 个 revalidate TTL 为正数的页面。超出的部署在开始前失败；可以在部分页面上设置 `export const prerender = false` 改为按需渲染。

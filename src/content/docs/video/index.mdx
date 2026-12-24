@@ -1,0 +1,59 @@
+---
+title: 视频变换
+description: 用 Cloudflare Media Transformations 从上传视频生成缩略图、短片段与音轨。
+---
+
+假设有人上传了视频，应用需要一张预览图。Void 路由可以接收上传，返回一帧、一段较短的片段或仅音频。它使用 Cloudflare 的 [Media Transformations](https://developers.cloudflare.com/stream/transform-videos/bindings/)，因此原视频可以保持私有。
+
+## 添加绑定
+
+```ts
+// void.config.ts
+import { defineConfig } from 'void/config';
+
+export default defineConfig({
+  cloudflare: {
+    media: { binding: 'MEDIA' },
+  },
+});
+```
+
+运行 `void prepare` 或启动 dev 服务器，生成 `c.env.MEDIA` 的类型。
+
+## 生成缩略图
+
+这个路由返回上传视频第二秒的帧：
+
+```ts
+// routes/api/thumbnail.ts
+import { defineHandler } from 'void';
+
+export const POST = defineHandler(async (c) => {
+  const { video } = await c.req.parseBody();
+  if (!(video instanceof File) || video.size === 0) {
+    return c.json({ error: 'Upload a video.' }, 400);
+  }
+  return await c.env.MEDIA.input(video.stream())
+    .transform({ width: 640 })
+    .output({ mode: 'frame', time: '2s', format: 'jpg' })
+    .response();
+});
+```
+
+把 `mode` 改为 `video` 得到片段，`spritesheet` 得到一张含多帧的图，`audio` 得到声音。`duration` 设置片段长度。要保存结果，使用返回流的 `media()` 而非 `response()`。所有选项见[绑定参考](https://developers.cloudflare.com/stream/transform-videos/bindings/#methods)。
+
+视频最大 100 MB、10 分钟。每次调用都会重新变换，因此多次提供的结果请保存下来。
+
+## 开发
+
+Cloudflare 没有本地版本。dev 服务器把该绑定连接到你自己的 Cloudflare 账户，需要登录。测试中调用会抛出异常。
+
+## 部署
+
+`void deploy --platform cloudflare` 会把绑定加入你的 Worker。绑定处于 beta 期间，Cloudflare 不收费。之后，官方表示会[像 Images 一样为变换计费](https://developers.cloudflare.com/stream/transform-videos/#pricing)。
+
+## Void 平台
+
+Void 平台在管理员[开启 Media Transformations](/docs/reference/cli/platform-installation)后，才绑定同一设置；未开启时部署到平台会在构建前失败。
+
+你的代码无需改动。套餐不设变换次数上限。

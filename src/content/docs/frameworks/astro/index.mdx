@@ -5,9 +5,15 @@ description: 在 Astro 应用里接入 Void，获得资源探测、带类型的�
 
 把 Void 用在 [Astro](https://astro.build/) 应用里，可以获得资源探测、带类型的数据库查询以及迁移能力。
 
-请使用 [Astro 7 或更高版本](https://astro.build/blog/astro-7/)。
+请使用 [Astro 7 或更高版本](https://astro.build/blog/astro-7/)。下面的接入方式使用 `@astrojs/cloudflare` 14。
 
 ## 接入步骤
+
+在已有的 Astro 应用中，[`void init`](/docs/reference/cli/setup) 会替你完成第 2 到第 4 步。它会编辑标准形态的 Astro 配置：`export default defineConfig({ ... })`，使用 `astro/config` 的辅助函数，其中 `adapter` 未设置或为 `cloudflare()` 调用，`vite.plugins` 未设置或为数组。
+
+对于其他形态的配置，以及没有配置文件的应用，init 会打印第 3 步的配置供你自行应用。当应用的根目录或配置在别处（通过配置中的 `root`，或脚本中的 `--root`、`--config` 指定），或者你已安装、或 package.json 要求的 Astro / `@astrojs/cloudflare` 版本不在下面步骤适用的范围内时，也会这样做。init 读取 package.json 中的版本号或 caret 区间；对其他区间、`latest` 这类标签或 catalog 条目，会打印对应的步骤。
+
+init 只读取你的 Astro 配置，不读取其他文件。如果你的集成或另一个模块注册了 `voidPlugin()` 或设置了适配器，请在 init 之后检查两者都只出现一次。
 
 ### 1. 创建新项目
 
@@ -19,7 +25,7 @@ cd my-app
 ### 2. 安装依赖
 
 ```bash
-npm install -D @astrojs/cloudflare void
+npm install -D @astrojs/cloudflare@14 void
 ```
 
 ### 3. 配置 `astro.config.mjs`
@@ -34,6 +40,8 @@ export default defineConfig({
   vite: { plugins: [voidPlugin()] },
 });
 ```
+
+适配器在 workerd 中预渲染页面，那里缺少 `node:fs` 这类 Node.js 模块。如果已有站点的某个页面在预渲染时需要这类模块，给 `cloudflare()` 传入 `prerenderEnvironment: 'node'`。这样页面在预渲染时就不能导入 `cloudflare:workers`。
 
 ### 4. 创建 `void.config.ts`
 

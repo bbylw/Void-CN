@@ -3,9 +3,10 @@ title: 身份认证 API
 description: 来自 void/auth 的会话、用户与认证客户端，以及 void/client 中浏览器侧的辅助方法。
 ---
 
+import ApiTable from '@/components/docs/ApiTable.astro';
 import Callout from '@/components/docs/Callout.astro';
 
-从 `"void/auth"` 导入。浏览器侧的辅助方法从 `"void/client"` 导入。
+在服务端代码中使用 `void/auth`，在浏览器中使用 `void/client`。[身份认证指南](/docs/auth)介绍登录与会话配置。
 
 ## `defineAuth(config)`
 
@@ -20,6 +21,8 @@ export default defineAuth(({ defaults }) => ({
 }));
 ```
 
+该函数接收 `defaults`、`env`、`dialect` 与 `origin`（站点地址，例如 `https://example.com`）。它针对每个 origin 运行一次，在 Void 构建该 origin 的 Better Auth 实例时执行，因此不接收请求。请求相关的值在钩子中读取。读取 `request` 的 `auth.ts` 会抛出异常；把 `new URL(request.url).origin` 替换为 `origin`。参见[每个 origin 一份配置](/docs/auth)。
+
 **签名：**
 
 ```ts
@@ -28,7 +31,7 @@ function defineAuth(config: VoidAuthConfig): VoidAuthConfig;
 
 ## `getUser()`
 
-返回当前已认证的用户；没有用户时返回 `null`。
+返回当前已认证的用户；没有用户时返回 `null`。请求期间的任意服务端代码中都可使用，请求之外返回 `null`。在没有自身认证的受保护 Void 平台项目上，它就是 Cloudflare Access 登录的访客。参见[Void 平台上的登录](/docs/auth)。
 
 ```ts
 import { getUser } from 'void/auth';
@@ -44,7 +47,7 @@ function getUser(): AuthUser | null;
 
 ## `getSession()`
 
-返回当前用户与会话；未登录时返回 `null`。
+返回当前用户与会话；未登录时返回 `null`。在没有自身认证的受保护 Void 平台项目上，用户即 Cloudflare Access 登录的访客。
 
 ```ts
 import { getSession } from 'void/auth';
@@ -60,7 +63,7 @@ function getSession(): AuthState | null;
 
 ## `getAuth(c)`
 
-返回当前请求对应的 Better Auth 实例，其中包含由 `auth.ts` 推断出的插件 API。可以用它配合 Better Auth 的插件辅助方法，或把请求转发给 `auth.handler`。
+返回当前请求对应的 Better Auth 实例，其中包含由 `auth.ts` 推断出的插件 API。Void 为每个 origin 构建一个实例，并在后续请求中复用。可以用它配合 Better Auth 的插件辅助方法，或把请求转发给 `auth.handler`。
 
 ```ts
 import { defineHandler } from 'void';
@@ -113,6 +116,87 @@ export const loader = defineHandler((c) => {
 
 ```ts
 function requireAuth(c: CloudContext, options?: { throwRedirect?: string }): AuthUser;
+```
+
+## `cloudflareAccess(options)`
+
+在 `auth.ts` 的 `plugins` 中加入 `cloudflareAccess()`，即可把你管理的 Access 应用身份用于 Void 会话。在 Void 平台上，没有自身认证的应用无需它即可[为访客登录](/docs/auth)。受众选择与退出登录行为见 [Cloudflare Access](/docs/auth)。
+
+```ts
+import { defineAuth } from 'void/auth';
+import { cloudflareAccess } from 'void/auth/cloudflare-access';
+
+export default defineAuth(({ defaults }) => ({
+  ...defaults,
+  plugins: [
+    cloudflareAccess({
+      teamDomain: 'https://your-team.cloudflareaccess.com',
+      audience: 'your-application-aud-tag',
+    }),
+  ],
+}));
+```
+
+<ApiTable
+  rows={[
+    {
+      name: 'teamDomain',
+      type: 'string',
+      description:
+        '你的零信任团队域，一个不带路径的 `https` origin；auth 启动时其他取值都会抛出异常。',
+    },
+    {
+      name: 'audience',
+      type: 'string | ReadonlyArray<string>',
+      description: 'Access 应用的 AUD 标签，或多个标签；令牌必须携带其中之一。为空时无人能够登录。',
+    },
+    {
+      name: 'devUser',
+      type: '{ email: string; name?: string }',
+      description: '可选。请求没有 Access 令牌时，在 `void dev` 下登录的身份；生产构建会忽略它。',
+    },
+    {
+      name: 'appCallUsers',
+      type: "'existing' | 'create'",
+      description:
+        '可选。[来自另一个应用的调用](/docs/calling-another-app)是否为其访客创建本地用户。省略时，应用调用中的 `getUser()` 返回 `null`；其他取值抛出异常。',
+    },
+  ]}
+/>
+
+插件启用期间，应用只提供 `get-session` 与 `sign-out` 两个 auth 端点。
+
+**签名：**
+
+```ts
+function cloudflareAccess(options: CloudflareAccessOptions): BetterAuthPlugin;
+```
+
+## `getAccessIdentity(request)`
+
+返回 Void 平台为本项目通过 Cloudflare Access 验证过的访客，不依赖 Void 认证。公开项目、平台未托管其 Access 应用的主机，以及 Void 平台之外，均返回 `null`。在 `void dev` 下，使用 Void 路由的应用由 `VOID_DEV_ACCESS_EMAIL` 提供身份；Astro 等框架应用暂时还没有开发身份。参见[应用收到的信息](/docs/platform/administration/zero-trust)。
+
+```ts
+import { defineHandler, getAccessIdentity, type AccessIdentity } from 'void';
+
+export const GET = defineHandler((c) => {
+  const visitor: AccessIdentity | null = getAccessIdentity(c.req.raw);
+  return c.json(visitor);
+});
+```
+
+**签名：**
+
+```ts
+function getAccessIdentity(request: Pick<Request, 'headers'>): AccessIdentity | null;
+
+interface AccessIdentity {
+  email: string;
+  /** 令牌没有 name 时为 `null`。 */
+  name: string | null;
+  /** 令牌没有 `sub` 时为 `null`。 */
+  sub: string | null;
+}
 ```
 
 ## `AuthUser`

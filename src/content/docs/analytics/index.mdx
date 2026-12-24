@@ -3,11 +3,9 @@ title: 访问统计
 description: 查看哪些页面有人访问、访问来自哪里，以及其中有多少是机器人流量。
 ---
 
-import Callout from '@/components/docs/Callout.astro';
-
 假设你刚发布了一篇文章，想看看读者是从哪来的。在项目目录中打开终端，运行这条命令：
 
-```sh
+```bash
 void project analytics
 ```
 
@@ -25,7 +23,7 @@ Top pages    Views   Referrers             Views   Countries  Views
 
 ## 选择要看的范围
 
-```sh
+```bash
 void project analytics --path /blog/hello --range 30d
 ```
 
@@ -33,17 +31,39 @@ void project analytics --path /blog/hello --range 30d
 
 排行榜默认显示真人流量。切换到机器人流量，可以看这周爬虫访问了哪些页面。
 
-```sh
+```bash
 void project analytics --traffic bots
 ```
 
 总计与趋势线仍然包含所有流量。**AI 与机器人**明细会列出已识别的爬虫，例如 GPTBot 与 Googlebot。把自己伪装成普通浏览器的爬虫，可能出现在真人流量里。[CLI 选项](/docs/reference/cli/project)
 
+## 按页面与 User Agent 分组浏览
+
+要查看哪些客户端读取了这篇文章，把浏览按路径与 User Agent 分组：
+
+```bash
+void project analytics --by path,ua --path /blog/hello --traffic all
+```
+
+```text
+Views by path and user agent (7d, all hosts, /blog/hello)
+The table below counts humans and AI & bots.
+ Views  Path         User agent
+≈1,230  /blog/hello  Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 …
+  ≈120  /blog/hello  curl/8.7.1
+```
+
+用 `--by path` 或 `--by ua` 做单一分组。默认 100 行；提高 `--limit` 最多可查看 1,000 行。`(not recorded)` 表示平台没有这些浏览的 User Agent。
+
+要查看单个请求及其路径与 User Agent（包括静态资源与 API 调用），运行 `void project requests`。
+
 ## 什么算一次页面浏览
 
 打开 `/blog/hello` 再刷新一次，计为两次浏览。Void 统计成功的 HTML 请求，包括浏览器重新验证并返回 `304` 的情况。在 [Pages 应用](/docs/pages-routing)中，跟随链接时浏览器请求下一页数据，也算一次浏览。
 
-Void 在服务端统计，不需要跟踪脚本或 Cookie。它记录去掉查询串的路径、主机、来源站点、国家、设备、浏览器与已识别的机器人名称。它不保存 IP 地址与完整 User Agent。`≈` 符号表示来自采样流量的估算值。一位读者可能对应多次浏览。
+Void 在服务端统计，不需要跟踪脚本或 Cookie。它记录去掉查询串的路径、主机、来源站点、国家、设备、浏览器、已识别的机器人名称，以及最多 512 字节的原始 User Agent。它不保存 IP 地址，也不统计独立访客数量。`≈` 符号表示来自采样流量的估算值。一位读者可能对应多次浏览。
+
+无论统计是否开启，平台还会为应用服务的每个请求保留一行记录。每行包含主机、去掉查询串的路径，以及最多 512 字节的原始 User Agent，保留约 90 天。`void project requests` 可以查看这些记录。
 
 ## 什么不算
 
@@ -61,17 +81,17 @@ API 调用、静态资源、重定向、错误、`HEAD` 请求、可用性监控
 
 ## 不记录路径的平台
 
-如果你的平台使用[精简运行日志](/docs/platform/installation/setup)，你仍然可以看到流量总计、国家、设备、浏览器与机器人数据。平台会省略路径与来源，因此没有**热门页面**列表，也没有 `--path` 过滤。
+如果你的平台使用[精简运行日志](/docs/platform/installation/cli)，你仍然可以看到流量总计、国家、设备、浏览器与机器人数据。平台会省略路径、来源与 User Agent，因此没有**热门页面**列表、`--path` 过滤或 `--by` 分组。请求记录行也不保留路径或 User Agent。
 
 ## 直连 Cloudflare 部署
 
 如果你部署到自己的 Cloudflare 账户，同一条命令会读取 Cloudflare 的 zone 统计。下面查看博客自定义域名最近一天的页面加载。
 
-```sh
+```bash
 void project analytics --host blog.example.com --range 24h
 ```
 
-报表会说明这是 **Cloudflare zone 数据，仅页面加载**。它统计整个主机上的 HTML 加载，包括由其他 Worker 提供的页面。浏览器预取可能被计入。客户端导航不计入。zone 统计始终开启，Workers 免费版也是如此。可以请求 `24h`、`7d` 或 `30d` 的数据。来源信息不可用。
+报表会标注 **Cloudflare zone 数据，仅页面加载**。总计包含主机上每个 Worker 的 HTML 加载，可能包含浏览器预取。客户端路由切换与来源信息不可用。zone 统计始终开启，Workers 免费版也是如此。选择 `24h`、`7d` 或 `30d`，并用 `--by` 按路径或 User Agent 分组加载。
 
 - **用哪个部署目标？** CLI 使用项目保存的目标。在 `void init` 时选择 Cloudflare，或用 `void connect --platform cloudflare` 保存。一次性的 `void deploy --platform cloudflare` 不会改变已保存的目标。
 - **用哪些主机？** 使用自定义域名，或 Wrangler 配置中覆盖整个主机的路由，例如 `example.com/*` 或 `https://example.com/*`。只针对某个路径的路由、`example.com` 这样的裸路由模式，以及仅 HTTP 的路由都不符合条件。只通过 `workers.dev` 提供的应用需要先[添加自定义域名](/docs/reference/cli/domains)才能看到 zone 统计。如果[回滚](/docs/reference/cli/project)恢复了不同的路由，请运行 `void deploy` 让配置的主机重新同步。

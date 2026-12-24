@@ -1,0 +1,290 @@
+---
+title: 内容安全策略
+description: 为 Void 渲染的每个页面发送严格的、基于 nonce 的内容安全策略。
+---
+
+内容安全策略（Content Security Policy）告诉浏览器页面可以运行哪些脚本与样式。如果有人通过评论或你清理器遗漏的资料字段往页面注入了标记，浏览器会拒绝它添加的脚本与样式。要为每个页面开启严格策略，在 `void.config.ts` 中设置 `csp`：
+
+```ts
+// void.config.ts
+import { defineConfig } from 'void/config';
+
+export default defineConfig({
+  csp: { reportOnly: true },
+});
+```
+
+Void 随后为每个页面请求生成一个 nonce，把它加到自己渲染的内联脚本与样式中，也加到 React、Vue、Svelte 与 Solid 渲染的内联脚本与样式中。先以仅报告模式开启：浏览器不拦截任何内容，只上报本会被拦截的项。运行 `void dev`，点遍你的应用，在终端阅读报告。
+
+## 默认策略
+
+`csp: true`，或不含 `directives` 的对象，发送下面这套策略。它阻止注入标记运行脚本或加载样式，四种框架的全新 Void 应用在该策略下渲染都没有违规。
+
+| 指令              | 来源                                           | 原因                                                                                                                                                                                                                 |
+| ----------------- | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `default-src`     | `'self'`                                       | 下面未列出的一切只能从应用自身加载。                                                                                                                                                                                 |
+| `script-src`      | `'self' 'nonce-…' 'strict-dynamic' 'sha256-…'` | 只有携带本次响应 nonce 的标签可以运行。`'strict-dynamic'` 允许受信任脚本加载其他脚本，例如 Vite 的动态导入或第三方加载器，因此你很少需要列出脚本主机。哈希来自 Markdown 复制按钮，仅在应用含有 Markdown 页面时添加。 |
+| `style-src`       | `'self' 'nonce-…'`                             | 应用的 CSS 文件照常加载；内联 `<style>` 需要 nonce。                                                                                                                                                                 |
+| `style-src-attr`  | `'unsafe-inline'`                              | nonce 无法覆盖 `style=""` 属性，Markdown 代码着色、React `style` prop 与 UI 套件都会使用它。属性存放的是声明而非选择器，它加载的内容仍受 `img-src` 与 `font-src` 约束。                                              |
+| `img-src`         | `'self' data: blob:`                           | Markdown 图片、内联 SVG 图标，以及上传发送前的预览。                                                                                                                                                                 |
+| `font-src`        | `'self'`                                       | 来自应用自身的字体。                                                                                                                                                                                                 |
+| `connect-src`     | `'self'`                                       | 页面数据、action、预取、`void/ws` 与服务端发送事件都是同源。`'self'` 覆盖页面主机上的 `ws:` 与 `wss:`。                                                                                                              |
+| `object-src`      | `'none'`                                       | 不允许插件。                                                                                                                                                                                                         |
+| `base-uri`        | `'none'`                                       | 注入的 `<base>` 无法改写相对脚本 URL。                                                                                                                                                                               |
+| `frame-ancestors` | `'self'`                                       | 其他站点无法把应用嵌入框架，应用自身的页面仍可互相嵌入。设为 `["'none'"]` 可连这一点也禁止。                                                                                                                         |
+| `report-uri`      | `/_void/csp-report`                            | 内置的[报告端点](#读取报告)。`report: false` 时省略。                                                                                                                                                                |
+
+脚本与样式不使用 `'unsafe-inline'`，没有 `'unsafe-eval'`，也没有 `blob:` 脚本。`form-action` 保持未设置，因为社交登录会在表单提交后跳转站外。
+
+`void dev` 还允许 Vite dev server 的 HMR 套接字（`ws://localhost:*`）及其重连 worker（`worker-src blob:`）。它们不会进入构建产物。
+
+## 放行主机
+
+每份报告都会指明需要调整哪条指令。要放行 GitHub 头像，把主机加入 `imgSrc`，同时保留 `'self'`：你列出的指令会替换默认指令。指令设为 `undefined` 则保留默认值。
+
+```ts
+// void.config.ts
+csp: {
+  reportOnly: true,
+  directives: {
+    imgSrc: ["'self'", 'data:', 'blob:', 'https://avatars.githubusercontent.com'],
+  },
+},
+```
+
+指令采用 Hono [`secureHeaders`](https://hono.dev/docs/middleware/builtin/secure-headers) 的 camelCase 命名与引号写法，因此为 Hono 编写的策略可以原样迁移。未知指令（如 `requireTrustedTypesFor`）会原样透传。Void 只补充三样东西：`script-src` 与 `style-src` 中的 nonce、Markdown 复制按钮的哈希，以及 `void dev` 中的 dev server 来源。含空白、`;`、`,` 的来源，或 Hono 的 `NONCE`，会导致构建失败。
+
+## 强制启用策略
+
+已部署应用的日志中不再出现新报告时，移除 `reportOnly` 即可强制启用策略。
+
+要在试用其余部分的同时先强制启用其中一部分，把强制启用的部分写成一条[头规则](/docs/edge/headers)。浏览器会应用响应携带的每一条策略：
+
+```ts
+// void.config.ts
+csp: { reportOnly: true },
+routing: {
+  headers: {
+    '/*': ["Content-Security-Policy: frame-ancestors 'none'; frame-src 'none'"],
+  },
+},
+```
+
+只有 HTML 响应会带上策略。JSON、页面数据、静态资源与报告端点都不会。Void 追加自己的头，因此来自 `routing.headers` 或你的中间件的策略仍然保留。
+
+## 读取报告
+
+浏览器把报告发送到 `POST /_void/csp-report`。Void 在你的中间件之前处理它，因此未登录页面的报告仍能到达，且始终应答 `204`。每份报告生成一行日志，包含指令、被拦截的来源（或 `inline`、`eval`，`data:`、`blob:` 与扩展协议则只有方案名）以及路由模式。它从不记录页面 URL 或完整被拦截 URL，因为这些可能指向某个人。
+
+在 `void dev` 中，报告会连同调整建议一起打印在终端：
+
+```
+CSP would block style-src-elem https://fonts.googleapis.com on /users/[id]
+  → add it to csp.directives.styleSrc in void.config.ts
+```
+
+部署后，它们是日志中的警告：
+
+```
+CSP report (report-only): style-src-elem blocked https://fonts.googleapis.com on /users/[id]
+CSP reports: 112 more in the last minute, not logged (limit 50/min)
+```
+
+| 部署位置           | 报告去向                                                                                                                |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| Cloudflare         | Workers Logs 与 `wrangler tail`                                                                                         |
+| Void 平台          | `void project logs --filter "CSP report"`，详见[完整运行时日志](/docs/platform/installation/cli#选择运行时日志记录什么) |
+| Node.js、Bun、Deno | 服务端输出                                                                                                              |
+
+每条违规按指令、来源与路由每分钟只记录一次，每个 isolate 每分钟最多 50 行，之后输出一行汇总。超过 16 KB 的报告体，以及一批中超过 20 份的报告，会被丢弃。限额保存在内存中，因此该端点无需绑定，可在 Workers Free 上运行。
+
+要把报告发送到你自己的收集器，把 `report` 设为其路径或 URL。`report: false` 不发送任何报告。
+
+## 为某板块调整策略
+
+中间件用 `c.get('csp')` 读取本次请求的策略：即填入默认策略后的配置。`c.set('csp', …)` 替换它，`false` 则该请求不发送策略。下面这个例子让某个合作方可以把 `/embed/*` 嵌入框架：
+
+```ts
+// middleware/01.csp-embed.ts
+import { defineMiddleware } from 'void';
+
+export default defineMiddleware(async (c, next) => {
+  const csp = c.get('csp');
+  if (csp && c.req.path.startsWith('/embed/')) {
+    c.set('csp', {
+      ...csp,
+      directives: { ...csp.directives, frameAncestors: ['https://partner.example'] },
+    });
+  }
+  await next();
+});
+```
+
+中间件也可以加入请求时才读取的来源，例如从你的设置中读取的嵌入域名。含空白、`;` 或 `,` 的来源会带警告丢弃，因此存储的值无法结束当前指令并另起一条：
+
+```ts
+// middleware/02.csp-frames.ts
+import { defineMiddleware } from 'void';
+import { embedDomains } from '../src/settings.server';
+
+export default defineMiddleware(async (c, next) => {
+  const csp = c.get('csp');
+  if (csp) {
+    const frameSrc = (await embedDomains()).map((domain) => `https://${domain}`);
+    c.set('csp', { ...csp, directives: { ...csp.directives, frameSrc } });
+  }
+  await next();
+});
+```
+
+只在某一个板块发送策略时，在配置中设置 `csp`，并为其他所有路径设为 `false`。
+
+## 内联样式与脚本
+
+Void 自己的标签会自动带上 nonce。你的组件渲染的 `<style>` 或 `<script>` 同样需要 nonce，否则策略会拦截它。用 `useNonce()` 读取。下面这个头像用用户的颜色绘制一圈描边：
+
+```tsx title="React"
+// components/AvatarRing.tsx
+import { useNonce } from '@void/react';
+
+export function AvatarRing({ id, color }: { id: string; color: string }) {
+  const nonce = useNonce();
+  return (
+    <>
+      <style href={`ring-${id}`} precedence="avatar" nonce={nonce}>
+        {`.ring-${id} { box-shadow: 0 0 0 3px ${color}; }`}
+      </style>
+      <img className={`ring-${id}`} src={`/avatars/${id}.png`} alt="" />
+    </>
+  );
+}
+```
+
+```vue title="Vue"
+<!-- components/AvatarRing.vue -->
+<script setup lang="ts">
+import { useNonce } from '@void/vue';
+import { computed } from 'vue';
+
+const { id, color } = defineProps<{ id: string; color: string }>();
+const nonce = useNonce();
+const css = computed(() => `.ring-${id} { box-shadow: 0 0 0 3px ${color}; }`);
+</script>
+
+<template>
+  <!-- 模板不能容纳字面量 <style>，文本子节点会被转义 -->
+  <component is="style" :nonce="nonce" :innerHTML="css" />
+  <img :class="`ring-${id}`" :src="`/avatars/${id}.png`" alt="" />
+</template>
+```
+
+```svelte title="Svelte"
+<!-- components/AvatarRing.svelte -->
+<script lang="ts">
+  import { useNonce } from '@void/svelte';
+
+  let { id, color }: { id: string; color: string } = $props();
+  const nonce = useNonce();
+  // 没有策略时就没有 nonce，因此省略该属性。
+  const nonceAttr = nonce ? ` nonce="${nonce}"` : '';
+</script>
+
+<!-- 顶层 <style> 会变成组件 CSS，文本子节点会被转义 -->
+{@html `<style${nonceAttr}>.ring-${id} { box-shadow: 0 0 0 3px ${color}; }</style>`}
+<img class="ring-{id}" src="/avatars/{id}.png" alt="" />
+```
+
+```tsx title="Solid"
+// components/AvatarRing.tsx
+import { useNonce } from '@void/solid';
+
+export function AvatarRing(props: { id: string; color: string }) {
+  const nonce = useNonce();
+  return (
+    <>
+      <style nonce={nonce}>{`.ring-${props.id} { box-shadow: 0 0 0 3px ${props.color}; }`}</style>
+      <img class={`ring-${props.id}`} src={`/avatars/${props.id}.png`} alt="" />
+    </>
+  );
+}
+```
+
+每种写法都按原样写入 CSS，因此带 `>` 的选择器与 `&` 嵌套都能生效。Vue 与 Svelte 会转义文本子节点，那会破坏它们，因此使用 `:innerHTML` 与 `{@html}`。由于没有转义，进入 CSS 之前要检查来自用户的取值：含 `</style>` 的 `color` 会提前结束标签。Svelte 中这一情况在浏览器里也会发生，每次 `{@html}` 用新值重新渲染标签时都会出现。
+
+`useNonce()` 在服务端与浏览器返回相同的值，因此标签 hydration 时不会出现不匹配，组件稍后在浏览器中添加的样式也被允许。一次页面加载只有一个 nonce：客户端导航保留页面的策略，因此 nonce 在下一次整页加载之前始终有效。没有策略时，`useNonce()` 返回 `undefined`，属性被省略。在组件渲染期间调用它：函数体、`setup` 或初始化处。
+
+React 中，带 `precedence` 的 `<style>` 必须携带 nonce：React 会把它提升到 head，nonce 与页面不匹配的样式会被丢弃。React 从 19.2 起会为提升的样式加盖 nonce。React 19.0 与 19.1 提升时不带 nonce，策略会拦截这些样式；在这些版本上，请省略 `precedence`，或把 CSS 移入样式表文件。
+
+不要自己在 `head.script` 条目上设置 `nonce`：Void 会补上，并把它从发往浏览器的页面数据中剔除。
+
+## 注入样式的库
+
+运行时添加 `<style>` 标签的 CSS-in-JS 库与 UI 套件使用同一个值：
+
+```tsx
+const nonce = useNonce();
+
+// Mantine
+<MantineProvider getStyleNonce={() => nonce} />;
+// Emotion
+const cache = createCache({ key: 'css', nonce });
+// styled-components
+<StyleSheetManager nonce={nonce}>…</StyleSheetManager>;
+```
+
+## 第三方脚本
+
+通过 `head.script` 带 `src` 加载的脚本（如统计或聊天挂件）会拿到 nonce，`'strict-dynamic'` 信任它加载的脚本。它的埋点与图片仍需把主机列入 `connectSrc` 与 `imgSrc`；报告中会指明。组件中的 `<script>` 传入 `nonce={useNonce()}`。
+
+另一台主机上的样式表或字体，来自 `head.link` 或 `useHead()`，需要把主机列入 `styleSrc` 或 `fontSrc`。
+
+## 缓存与静态页面
+
+nonce 每次请求都会变化，因此无法被缓存。带 [`revalidate`](/docs/edge/revalidation) 或[边缘预渲染](/docs/edge/prerendering)的页面（包括 Markdown 页面）在策略下每次请求都渲染，`void build` 会列出它们。
+
+从资源提供的 HTML（如 `output: 'static'` 构建与 `public/*.html`）没有 nonce，因此即使请求经过 Worker，也拿不到 `csp` 策略。如有需要，用一条[头规则](/docs/edge/headers)列出哈希来发送策略。
+
+缺少扩展名的缺失路径（如 `/old.html`）会拿到构建写出的 `404.html`。Void 默认页面带上请求的 nonce，但由 `pages/_not-found` 或你自己的 `public/404.html` 构建的页面没有 nonce，其脚本无法在策略下运行。
+
+## 改用 Hono 的 secureHeaders
+
+`csp` 覆盖了大多数应用所需的内容。要自己构建响应头，可以不设置 `csp`，改用 Hono 的 `secureHeaders` 中间件。在 `scriptSrc` 与 `styleSrc` 中列出它的 `NONCE`，Void 会把请求的 nonce 加到自己渲染的内联脚本与样式中，`useNonce()` 也返回该值。
+
+```ts
+// middleware/01.csp.ts
+import { NONCE, secureHeaders } from 'hono/secure-headers';
+
+export default secureHeaders({
+  contentSecurityPolicy: {
+    defaultSrc: ["'self'"],
+    scriptSrc: ["'self'", NONCE, "'strict-dynamic'"],
+    styleSrc: ["'self'", NONCE],
+    styleSrcAttr: ["'unsafe-inline'"],
+    imgSrc: ["'self'", 'data:'],
+    connectSrc: ["'self'"],
+    objectSrc: ["'none'"],
+    baseUri: ["'none'"],
+  },
+});
+```
+
+Markdown 复制按钮的内联脚本无法携带 nonce，因此需要自己把它的哈希加入 `scriptSrc`。在 Chrome 中打开一个含代码块的 Markdown 页面：被拦截脚本的控制台错误会指明需要添加的 `'sha256-…'` 来源。
+
+如果你的中间件自己写响应头，请在调用 `next()` 之前为每个请求生成 nonce，并把它设为 `secureHeaders` 使用的键 `secureHeadersNonce`：
+
+```ts
+// middleware/01.csp.ts
+import { defineMiddleware } from 'void';
+
+export default defineMiddleware(async (c, next) => {
+  const nonce = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));
+  c.set('secureHeadersNonce', nonce);
+  c.header(
+    'Content-Security-Policy',
+    `default-src 'self'; script-src 'self' 'nonce-${nonce}'; style-src 'self' 'nonce-${nonce}'`,
+  );
+  await next();
+});
+```
+
+二者只能取其一。设置了 `csp` 时，用 `NONCE` 构建的 `secureHeaders` 策略，或自己设置 `secureHeadersNonce` 的中间件，在 `void dev` 中属于错误、生产环境给出警告；`void build` 会对设置 `contentSecurityPolicy` 的中间件发出警告。`c.get('secureHeadersNonce')` 在 `csp` 之下仍返回 Void 的 nonce。

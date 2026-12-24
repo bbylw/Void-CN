@@ -29,6 +29,7 @@ export default defineConfig({
 - `*` 匹配任意字符，包括 `/`。目标里用 `:splat` 引用匹配到的那段。
 - 第一条命中的规则生效。请把具体的模式写在 catch-all 模式之前。
 - Rewrite 在静态资源与应用路由之前执行。
+- 开启 [`routing.typedRoutes`](/docs/config) 后，链接接受源模式匹配到的 URL，例如 `/~ada` 对应 `/~:username`。
 
 ## 中间件中的编程式 rewrite
 
@@ -108,9 +109,9 @@ SPA 会在所有自定义 fallback 规则之后回退到 `/index.html`。
 
 ## 客户端导航
 
-Rewrite 在服务端执行。在 Pages 模式下，客户端的 `<Link href="/docs">` 导航可能去取 `/docs` 的 loader 数据，而不是 rewrite 后的路由 `/en/docs`。
+在 Pages 应用中，客户端路由器与服务端一样应用 `routing.rewrites`。`<Link href="/docs">` 会预取并渲染 `/en/docs` 页面，地址栏保持 `/docs`。[`matchPage()`](/docs/reference/api/pages#匹配-url-到页面) 也会应用这些规则。
 
-当目标的 loader 不同时，请使用 `<a href="/docs">` 发起完整的服务端请求。如果 URL 本身应当改变，请使用重定向。
+中间件 rewrite、`routing.fallbacks` 和 `_redirects` 规则只在服务端运行。指向这些 URL 的 `<Link>` 仍然可以导航：路由器请求页面时服务端会应用规则，但不会预取。
 
 ## 带 rewrite 的 ISR 缓存键
 

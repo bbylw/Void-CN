@@ -30,8 +30,18 @@ export default defineConfig({
       description:
         '与你的应用一起运行的额外 Worker，例如共享绑定的独立 API Worker 与管理后台。每一项接受 configPath（JSON、JSONC 或 TOML）、config（配置对象或回调）、viteEnvironment 与 devOnly',
     },
+    {
+      name: 'remoteBindings',
+      type: 'boolean',
+      description:
+        '连接已部署的绑定。构建与进程内预渲染预览默认 `false`，使用本地绑定。绑定上的 `remote: true` 应用于 `vp dev` 与独立的 `vp preview`。',
+    },
   ]}
 />
+
+如果你的构建脚本为预渲染另起了一个 `vite preview` 进程，在该进程中设置 `remoteBindings: false` 以使用本地数据。
+
+运行自己 Cloudflare 适配器的框架，通过该适配器配置远程绑定。
 
 ## 项目配置
 

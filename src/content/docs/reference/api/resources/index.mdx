@@ -93,6 +93,27 @@ AI 方法返回 Promise，并在超出用量限制时用 `void/limits` 中的 `U
 | `ideogram`         | `IDEOGRAM_API_KEY`    |
 | `parallel`         | `PARALLEL_API_KEY`    |
 
+## AI Search
+
+从 `"void/ai-search"` 导入。两个函数都使用 `cloudflare.ai_search_namespaces` 绑定的原生类型。参见 [AI Search 指南](/docs/ai-search)。
+
+### `openSearchInstance(search, config)`
+
+返回一个 `AiSearchInstance`，首次以 `config` 创建它。已存在的实例保留自己的配置。除非显式设置，否则 `cache` 为 `false`。
+
+```ts
+import { openSearchInstance } from 'void/ai-search';
+
+const index = await openSearchInstance(c.env.SEARCH, {
+  id: 'messages',
+  custom_metadata: [{ field_name: 'project', data_type: 'text' }],
+});
+```
+
+### `deleteSearchItems(instance, { prefix })`
+
+删除最多 500 个名称以 `prefix` 开头的条目。返回 `{ deleted, done }`。Cloudflare 仍能列出其中任何条目时，`done` 保持 `false`，因此等待后再调用下一次。不要同时添加带有该前缀的条目：一次调用可能漏掉一个。
+
 ## ISR
 
 从 `"void/isr"` 导入。

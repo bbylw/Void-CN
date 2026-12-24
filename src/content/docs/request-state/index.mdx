@@ -1,0 +1,116 @@
+---
+title: 请求状态
+description: 用 requestLocal() 为单个请求保留一个值。
+---
+
+有些值只属于一个请求，例如它所做读取的缓存。`void` 的 `requestLocal()` 在每个路由、中间件、页面 loader 和后台处理器中，为每个请求保留一份。
+
+在服务端代码（路由、中间件、loader、action）中读取请求局部变量；组件需要的值通过 loader props 传入。
+
+## 一次请求的缓存
+
+中间件、页面 loader 和 API 辅助函数可能在同一个请求中请求同一个作者。把读取结果保存在请求局部变量中，KV 每个请求只读一次：
+
+```ts
+// src/request-cache.ts
+import { requestLocal } from 'void';
+
+const entries = requestLocal(() => new Map<string, Promise<unknown>>());
+
+/** Loads `key` once per request; later calls share the promise. */
+export function cached<T>(key: string, load: () => Promise<T>): Promise<T> {
+  const map = entries.get();
+  const hit = map.get(key) as Promise<T> | undefined;
+  if (hit) return hit;
+  const pending = load();
+  map.set(key, pending);
+  return pending;
+}
+```
+
+```ts
+// routes/api/authors/[username].ts
+import { defineHandler } from 'void';
+import { kv } from 'void/kv';
+import { cached } from '../../../src/request-cache';
+
+type Author = { username: string; name: string };
+
+export const GET = defineHandler(async (c) => {
+  const username = c.req.param('username');
+  if (!username) return c.notFound();
+  const author = await cached(`author:${username}`, () => kv.get<Author>(`author:${username}`));
+  return author ? c.json(author) : c.notFound();
+});
+```
+
+在模块作用域声明一次请求局部变量。`init` 在每个请求第一次 `.get()` 时运行，其返回类型就是局部变量的类型。`.set(value)` 在请求剩余生命周期内替换该值。句柄就是键，除非你导出句柄，其他模块无法读取或覆盖你的值。
+
+## 自己的 AsyncLocalStorage
+
+库可能把值保存在自己的 `AsyncLocalStorage` 中，例如 i18n 库的当前语言。在中间件中把 `next()` 放在 `run()` 内运行来设置：
+
+```ts
+// src/locale.ts
+import { AsyncLocalStorage } from 'node:async_hooks';
+
+export const locale = new AsyncLocalStorage<string>();
+```
+
+```ts
+// middleware/01.locale.ts
+import { defineMiddleware } from 'void';
+import { locale } from '../src/locale';
+
+export default defineMiddleware((c, next) => {
+  const lang = c.req.header('accept-language')?.startsWith('fr') ? 'fr' : 'en';
+  return locale.run(lang, () => next());
+});
+```
+
+该值在请求剩余生命周期内有效，包括首个 HTML 发出之后才完成的工作。路由处理器、页面 loader 和 `defer()` 解析器可以读取它，服务端渲染页面期间的组件也可以，包括 React 在 shell 之后流式发送的 Suspense 边界：
+
+```ts
+// pages/index.server.ts
+import { defineHandler, defer } from 'void';
+import { locale } from '../src/locale';
+
+export const loader = defineHandler(() => ({
+  greeting: locale.getStore() === 'fr' ? 'Bonjour' : 'Hello',
+  today: defer(async () =>
+    new Intl.DateTimeFormat(locale.getStore(), { dateStyle: 'long' }).format(new Date()),
+  ),
+}));
+```
+
+重叠的请求各自看到自己的值。渲染期间读取的请求局部变量同样如此。组件还会在浏览器中渲染，而浏览器没有请求 store，因此把它们展示的值通过 loader props 传入。
+
+对于自己代码保存的状态，优先使用 `requestLocal()`。它还覆盖 cron 运行、队列批次、邮件和 WebSocket 消息；在请求之外它会抛错，而不是返回 `undefined`。
+
+## 什么算一次请求
+
+一个请求就是 Worker 的一次调用：
+
+| 入口                                  | 作用域                                       |
+| ------------------------------------- | -------------------------------------------- |
+| HTTP：中间件、路由处理器、页面 loader | 每个入站请求一个。rewrite 和 fallback 共享。 |
+| 页面渲染与 `defer()` 流式传输         | 其所属页面请求，在分块流式传输期间。         |
+| [WebSocket 房间](/docs/websockets)    | 升级、每条消息和每次关闭各自独立。           |
+| [Cron 任务](/docs/jobs)               | 每次运行一个。                               |
+| [队列消费者](/docs/queues)            | 每个批次一个。                               |
+| [入站邮件](/docs/email/receiving)     | 每条消息一个。                               |
+| [`testEnv.run()`](/docs/testing)      | 每次 `run()` 一个。                          |
+
+## 请求之外
+
+没有请求在运行时，`.get()` 和 `.set()` 会抛错，例如在模块顶层、`void.config.ts` 或构建脚本中：
+
+```txt
+Error: requestLocal.get() ran outside a request. Requests begin when Void receives an HTTP request, cron run, queue batch, email, WebSocket message or Durable Object call. In tests, call it inside testEnv.run().
+```
+
+出错行上的报错比悄悄丢失的值更容易修复。`void/auth` 的 `getUser()` 和 `getSession()` 在请求之外仍然返回 `null`。
+
+## 已知限制
+
+- 被打包和被外部化各加载一次的包会创建两个句柄，和任何模块级值一样。每份副本随后有自己的值。

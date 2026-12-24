@@ -3,6 +3,8 @@ title: 平台安装命令
 description: 从 CLI 安装一个 Void 平台，设置它的域名，并执行它的 lifecycle 命令。
 ---
 
+用 `void platform install` 从终端[安装](/docs/platform/installation/cli)。需要 Cloudflare Access 的引导式安装，用[Void 浏览器安装程序](/docs/self-hosted-platform#两种安装方式)。如果是在浏览器中安装的，先[恢复你的恢复文件](/docs/platform/installation/maintenance)，再运行 lifecycle 命令。
+
 ```sh
 void platform install [options] [--yes]
 ```
@@ -25,6 +27,13 @@ void platform install [options] [--yes]
 | `--no-dedicated-zone`                     | 跳过整 zone 范围的应用 catch-all 路由                                                |
 | `--custom-domains`                        | 允许项目添加自己的域名；需要独占的 zone                                              |
 | `--security-audits`                       | 允许[安全审计](/docs/reference/cli/platform-security)；需要 Containers 与 Workers AI |
+| `--images`                                | 允许项目绑定 [Images](/docs/images)，按套餐计量                                      |
+| `--artifacts`                             | 为每个项目提供 [Artifacts](/docs/artifacts) 命名空间                                 |
+| `--ai-search`                             | 允许最多 100 个项目绑定 [AI Search](/docs/ai-search)                                 |
+| `--analytics-engine`                      | 允许项目写入各自的 [Analytics Engine](/docs/analytics-engine) 数据集                 |
+| `--media`                                 | 允许项目绑定 [Media Transformations](/docs/video)                                    |
+| `--web-search`                            | 允许项目通过平台的 AI Gateway [联网搜索](/docs/ai)                                   |
+| `--dynamic-workers`                       | 允许项目把代码作为 [Dynamic Workers](/docs/dynamic-workers) 加载                     |
 | `--runtime-logs <full\|minimal>`          | `minimal` 不会把请求 URL 与日志、异常消息写入运行时日志                              |
 | `--storage-location <hint\|automatic>`    | 新项目 R2 bucket 的默认位置提示；`automatic` 会清除它                                |
 | `--control-plane-domain <domain>`         | 可选的 API 自定义 hostname；默认为 `workers.dev`                                     |
@@ -35,13 +44,13 @@ void platform install [options] [--yes]
 | `--runtime <path>`                        | 部署一个本地构建、经过完整性校验的 runtime 目录                                      |
 | `--yes`                                   | 在非交互使用中确认 Cloudflare 变更                                                   |
 
-前置条件与引导式安装流程见[安装一个 Void 平台](/docs/platform)。请使用一个空的、专属于该安装的 PostgreSQL 数据库，并选择一种登录方式。无人值守安装默认使用 GitHub。
+请使用一个空的、专属于该安装的 PostgreSQL 数据库，并[选择一种登录方式](/docs/platform/installation/cli#选择登录方式)。无人值守安装默认使用 GitHub。
 
 用 `--workers-dev` 可以在配置域名之前先试用平台。这种模式下请省略 `--application-domain`、`--zone` 与 `--dedicated-zone`。如果要单独部署 dashboard，请用 `--dashboard-url` 传入它的 HTTPS origin，以允许登录回调。
 
 Cloudflare 浏览器登录适用于只读的 plan，以及使用默认 API hostname 的 workers.dev 安装。要创建 zone 或写入 DNS，请交互式提供 management token，或通过 `CLOUDFLARE_API_TOKEN` 或 `CF_API_TOKEN` 提供。安装好的平台需要自己的 runtime token。所需权限与变量见[凭据](/docs/platform/installation/credentials)与[从 CI 安装](/docs/platform/installation/ci)。
 
-登录配置请使用 `--auth-config`，或者 `--login-methods` 搭配 Access 保护相关 flag。新应用的默认访问策略用 [`--app-access`](/docs/platform/installation/setup#选择谁能访问应用) 设置。要启用邮件，请同时设置 `VOID_EMAIL_SENDER_DOMAIN` 与 `VOID_EMAIL_SHARED_ZONE_ID`。
+登录配置请使用 `--auth-config`，或者 `--login-methods` 搭配 Access 保护相关 flag。新应用的默认访问策略用 [`--app-access`](/docs/platform/installation/cli#选择谁能访问应用) 设置。要启用邮件，请同时设置 `VOID_EMAIL_SENDER_DOMAIN` 与 `VOID_EMAIL_SHARED_ZONE_ID`。
 
 用 `--plan` 预览资源与凭据。运行 `void platform install` 可以选择一个已保存的 plan。要继续一次被中断的安装（包括正在等待 DNS 委派的安装），请运行：
 
@@ -65,9 +74,9 @@ void platform domain set <domain> [--installation <id>] [--zone <domain>] [--ded
 
 ```sh
 void platform discover [--account <id>] [--installation <id-or-name>]
-void platform upgrade [id] [--runtime <path>] [--dashboard-url <origin>] [--custom-domains] [--security-audits] [--runtime-logs <full|minimal>] [--storage-location <hint|automatic>] [--plan] [--yes]
+void platform upgrade [id] [--runtime <path>] [--control-plane-domain <hostname>] [--dashboard-url <origin>] [--custom-domains] [--security-audits] [--images] [--artifacts] [--ai-search] [--analytics-engine] [--media] [--web-search] [--dynamic-workers] [--runtime-logs <full|minimal>] [--bindings <file>] [--outbound <on|off>] [--outbound-deny <list>] [--storage-location <hint|automatic>] [--plan] [--yes]
 void platform rollback [id] --runtime <earlier-path> [--from-runtime <current-path>] [--plan] [--yes]
-void platform repair [id] [--runtime <path>] [--dashboard-url <origin>] [--custom-domains] [--security-audits] [--auth-config <path>] [--plan] [--yes]
+void platform repair [id] [--runtime <path>] [--dashboard-url <origin>] [--custom-domains] [--security-audits] [--images] [--artifacts] [--ai-search] [--analytics-engine] [--media] [--web-search] [--dynamic-workers] [--auth-config <path>] [--plan] [--yes]
 void platform disable [id] [--plan] [--yes]
 void platform enable [id] [--runtime <path>] [--plan] [--yes]
 void platform uninstall [id] [--plan] [--purge-data | --purge-resources] [--yes]
@@ -75,11 +84,30 @@ void platform uninstall [id] [--plan] [--purge-data | --purge-resources] [--yes]
 
 `discover --installation` 会把恢复与端点校验限定到共享 Cloudflare 账户中的某一个安装。
 
+用 `upgrade --control-plane-domain <hostname>` 可以把已安装的 API 从 workers.dev 迁到它的[第一个自定义主机名](/docs/platform/installation/domains#其他域名选项)。
+
 请使用 `void platform list` 中显示在名字旁边的安装 slug。安装 ID 与已保存的连接 ID 同样可用。lifecycle 命令需要本地的安装记录；在另一台机器上请用 `discover` 恢复它们。只配置了一个安装时可以省略 `id`，也可以从交互式选择器中选。存在多个安装时，非交互命令必须给出 slug 或 ID。会发生变更的命令还必须带 `--yes`；`--plan` 只预览变更。
 
-`upgrade --runtime-logs <full|minimal>` 改变运行时日志记录的内容；不带它时升级保持当前设置。见[选择运行时日志记录的内容](/docs/platform/installation/setup)。
+`upgrade --images` 或 `repair --images` 允许项目绑定 [Cloudflare Images](/docs/images)，但不含 `draw()`、`text()` 与 `hosted`。转换在平台账户上运行并共享其额度：Images Free 为所有项目合计每月包含 5,000 次独立转换。如需更多，[升级到 Images Paid](https://developers.cloudflare.com/images/pricing/)。每个套餐设置每月[转换次数上限](/docs/platform/administration/plans)。一旦开启，Images 保持开启。
 
-`upgrade --storage-location <hint|automatic>` 改变新项目 R2 bucket 的默认位置提示。省略时保持当前设置；`automatic` 清除它。已有 bucket 原地保留。见[选择默认存储位置](/docs/platform/installation/setup)。
+`upgrade --artifacts` 或 `repair --artifacts` 允许项目绑定 [Cloudflare Artifacts](/docs/artifacts)。每个绑定在每个项目中拥有独立命名空间，项目之间彼此隔离，看不到对方的制品存储，应用也不需要 Cloudflare API token。runtime token 需要 **Account → Artifacts → Write**：平台在项目删除时用它删除该项目的制品，在项目易主时吊销其 token。把 `VOID_PLATFORM_RUNTIME_CLOUDFLARE_API_TOKEN` 设为该 runtime token，命令才能先检查 token 是否能访问 Artifacts。该检查无法区分 Read 与 Write，请确认 token 具备 Write。制品使用平台账户的额度，所有项目共享；套餐目前没有设置 Artifacts 上限。Workers Free 每天只有 1,000 次操作，因此 Artifacts 请在 Workers Paid 上开启。一旦开启，Artifacts 保持开启。
+
+`upgrade --ai-search` 或 `repair --ai-search` 允许项目绑定 [Cloudflare AI Search](/docs/ai-search)。使用它的每个项目拥有独立命名空间。Cloudflare 账户共有 100 个，因此最多 100 个项目可以使用 AI Search；如果账户把命名空间用于其他用途，可用数量更少。超出后，再有项目绑定它的部署会失败。runtime token 需要 **Account → AI Search → Write** 来创建和删除命名空间；见[启用 AI Search](/docs/platform/installation/credentials)。项目共享平台账户的额度，[超出后由 Cloudflare 计费](https://developers.cloudflare.com/ai-search/platform/limits-pricing/)，套餐没有 AI Search 上限，因此繁忙项目可能产生账单。它们还共享账户在 Workers Paid 上 5,000 个索引、Workers Free 上 100 个索引的限制。绑定 AI Search 的项目还可以使用账户中的任意 AI Gateway，不受其 AI 限额约束。一旦开启，AI Search 保持开启。
+
+`upgrade` 与 `repair` 还接受以下这些。Cloudflare 向平台账户计费，套餐未设上限，且一旦开启就保持开启：
+
+- **`--analytics-engine`** 允许项目向以项目 ID 命名的 [Analytics Engine](/docs/analytics-engine) 数据集写入。项目无法读取数据集，因为那需要对账户中每个数据集（包括平台请求数据）都持有 token。删除项目后，它的事件会保留三个月后过期。Cloudflare [目前不对 Analytics Engine 收费](https://developers.cloudflare.com/analytics/analytics-engine/pricing/)。
+- **`--media`** 允许项目绑定 [Media Transformations](/docs/video)。beta 期间绑定免费。之后共享账户的 Images 额度。
+- **`--web-search`** 在 [Workers AI 绑定](/docs/ai#网页搜索)中加入 `websearch()`。需要 AI Gateway 额度，或在平台 gateway 上使用搜索提供方的密钥。按应用选择的提供方不同，一千次搜索费用为 $0.25 到 $7。项目不能使用其他 gateway，也不能指定存储的密钥。gateway 不显示是哪个项目发起的搜索，搜索也不计入项目的 AI 限额。Cloudflare 始终会在 gateway 日志中保存搜索文本，因此 AI 日志为 `off` 或 `metadata` 的项目不能进行搜索。
+- **`--dynamic-workers`** 允许项目把代码作为 [Dynamic Workers](/docs/dynamic-workers) 加载。账户的 Workers Paid 套餐包含每月 1,000 个，之后每个每天 $0.002。[出站网络策略](/docs/platform/administration/operations#出站网络策略)同样检查它们的请求。
+
+`upgrade --runtime-logs <full|minimal>` 改变运行时日志记录的内容；不带它时升级保持当前设置。见[选择运行时日志记录什么](/docs/platform/installation/cli#选择运行时日志记录什么)。
+
+`upgrade --bindings <file>` 替换[项目绑定](/docs/platform/administration/operations#项目绑定)批准的服务与 Secrets Store 条目列表。省略该 flag 保留列表。用一个包含 `[]` 的 JSON 文件可清空。
+
+`upgrade --outbound <on|off>` 开启或关闭出站网络策略，`upgrade --outbound-deny <list>` 替换拒绝列表并开启策略。该策略同时关闭 Sandbox 的互联网访问。不带这两个 flag 时，升级保持当前设置。见[出站网络策略](/docs/platform/administration/operations#出站网络策略)。
+
+`upgrade --storage-location <hint|automatic>` 改变新项目 R2 bucket 的默认位置提示。省略时保持当前设置；`automatic` 清除它。已有 bucket 原地保留。见[选择默认存储位置](/docs/platform/installation/cli#选择默认存储位置)。
 
 安装之后要添加或显式更换单独部署的 dashboard，请使用 `repair --dashboard-url <origin>` 或 `upgrade --dashboard-url <origin>`。先用 `--plan` 预览。已有的 Access 防护必须覆盖配置好的 dashboard origin，维护才能继续。见[可选 Dashboard](/docs/platform/installation/domains)。
 
@@ -107,7 +135,7 @@ CLI 默认使用它内置打包的 runtime。要选择[自定义构建](https://
 
 升级在新 Worker 通过健康检查之后才算完成。如果滚动发布失败，Void 会尝试恢复之前的 Worker。重试不会重复已完成的迁移。
 
-回滚时请用 `--runtime` 传入较早 runtime 的目录。如果安装的是自定义构建，还要用 `--from-runtime` 提供它的文件。
+回滚时请用 `--runtime` 传入较早 runtime 的目录。如果安装的是自定义构建，还要用 `--from-runtime` 提供它的文件。对于会移除安装已有安全保障（例如拒绝删除伪造的 [`Void-` 头](/docs/reference/headers#信任级别)）的 runtime，回滚会拒绝；请改为向前升级。
 
 卸载前请用 `--plan` 预览。默认情况下 uninstall 保留数据。用 `--purge-data` 移除符合条件的数据资源，或用 `--purge-resources` 连带移除安装器拥有的基础设施。zone、被接管的资源与外部 PostgreSQL 都会保留。遗留的 `--keep-zone` flag 没有任何效果。
 

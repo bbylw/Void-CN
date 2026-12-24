@@ -11,6 +11,8 @@ description: 配置平台邮件，决定邮件可以发给谁，并管理项目�
 
 项目所有者可以用 [`void email alias <name>`](/docs/reference/cli/email) 设定一个固定的、更短的地址。同时在 slug 和别名上收信会占用两条路由规则。添加别名之前，请先解决冲突的规则并确认域名的规则上限。
 
+项目删除后，其 slug 与别名会为原所有者[保留 30 天](/docs/platform/administration/projects#已删除项目的名称)，因此发往旧项目的邮件不会到达新项目。
+
 如果创建收件人的过程被中断，可以查看它保留下来的意图：
 
 ```sh

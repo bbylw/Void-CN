@@ -117,9 +117,9 @@ function defineMiddleware(handler: MiddlewareHandler<CloudEnv>): MiddlewareHandl
 
 Void 保留的 `/__void` 端点使用它们自己的认证方式，不受 Basic 认证影响。
 
-当凭据来自 `void/env` 时，把读取操作包在函数里，这样它们会在 Void 绑定运行时 env 之后按请求解析。
+当凭据来自 `void/env` 时，请在同步函数内读取，以便 Void 能在每个请求之前绑定环境。函数返回字符串。Void 把 `undefined` 视为未设置的选项；其他非字符串值（包括 Promise）会导致服务端错误。
 
-如果 `password` 解析为空值，请求会以服务端错误失败，而不是通过门禁。
+`username` 为空或缺失时允许仅凭密码访问；`password` 为空或缺失时会导致服务端错误。
 
 若需要应用专属的豁免，例如健康检查或公开 webhook，请在调用 `basicAuth()` 之前把这段逻辑组合在你自己的中间件里。
 
@@ -269,4 +269,56 @@ export const head = defineHead<Props>((c, props) => {
 function defineHead<P = Record<string, unknown>>(
   handler: (c: CloudContext, props: P) => HeadConfig | undefined,
 ): (c: CloudContext, props: P) => HeadConfig | undefined;
+```
+
+## `requestLocal<T>(init)`
+
+创建一个生命周期仅限本次请求的值。在模块作用域声明一次。`init` 在每个请求第一次调用 `.get()` 时执行。两个方法在请求之外调用都会抛出异常。参见[请求状态](/docs/request-state)。
+
+```ts
+import { defineHandler, requestLocal } from 'void';
+
+const reads = requestLocal(() => ({ count: 0 }));
+
+export const GET = defineHandler((c) => {
+  reads.get().count++;
+  return c.json(reads.get());
+});
+```
+
+**签名：**
+
+```ts
+function requestLocal<T>(init: () => T): RequestLocal<T>;
+```
+
+## `RequestLocal<T>`
+
+```ts
+interface RequestLocal<T> {
+  /** 本次请求的值。首次读取时执行 `init`。请求之外调用抛出异常。 */
+  get(): T;
+  /** 替换本次请求的值。请求之外调用抛出异常。 */
+  set(value: T): void;
+}
+```
+
+## `waitUntil(promise)`
+
+保持当前调用存活直到 `promise` 落定，且不会延迟响应。可在请求期间运行的任意代码中使用，包括定时任务、队列消费者、WebSocket 钩子与 Durable Object 方法。拒绝会被记录而不是抛出。请求之外调用抛出异常。参见[后台工作](/docs/server-routing)。
+
+```ts
+import { defineHandler, waitUntil } from 'void';
+
+export const POST = defineHandler(async (c) => {
+  const event = await c.req.json<{ name: string }>();
+  waitUntil(fetch('https://analytics.example.com/events', { method: 'POST', body: event.name }));
+  return c.body(null, 204);
+});
+```
+
+**签名：**
+
+```ts
+function waitUntil(promise: Promise<unknown>): void;
 ```

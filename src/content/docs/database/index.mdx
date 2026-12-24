@@ -112,6 +112,111 @@ export const posts = pgTable('posts', {
 
 D1 项目省略 `dialect` 即可。数据库里已经有表时，改完 `casing` 要运行 `void db generate` 并检查生成的迁移，再决定是否应用。
 
+### 触发器
+
+Drizzle 无法声明 SQLite 触发器，drizzle-kit 也不会在迁移中跟踪它们（[drizzle-team/drizzle-orm#843](https://github.com/drizzle-team/drizzle-orm/issues/843)）。drizzle-kit 重建表时还会毫无警告地删除该表的触发器（[drizzle-team/drizzle-orm#6693](https://github.com/drizzle-team/drizzle-orm/issues/6693)）。`sqliteTrigger` 是 Void 为此提供的扩展，`void db generate` 会在表重建期间保留你的触发器。
+
+在 schema 中用 `sqliteTrigger` 声明 SQLite 触发器。`void db generate` 会把 `CREATE TRIGGER` 语句写入与表变更同一份迁移，并在你修改声明时更新它们。
+
+```ts
+// db/schema.ts
+import { sql } from 'void/db';
+import { integer, sqliteTable, sqliteTrigger, text } from 'void/schema-d1';
+
+export const posts = sqliteTable('posts', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  title: text('title').notNull(),
+  updatedAt: text('updated_at'),
+});
+
+export const postsTouch = sqliteTrigger('posts_touch', {
+  on: posts,
+  timing: 'after',
+  event: 'update',
+  of: [posts.title],
+  run: ({ NEW }) =>
+    sql`UPDATE ${posts} SET ${posts.updatedAt} = datetime('now') WHERE ${posts.id} = ${NEW.id}`,
+});
+```
+
+像表一样从 schema 导出每个触发器。`NEW` 与 `OLD` 指向正在写入的行，携带你表中的列。`'insert'` 触发器拿到 `NEW`，`'delete'` 触发器拿到 `OLD`，`'update'` 触发器两者都有，与 SQLite 允许各触发器读取的行一致。运行 `void db generate`，然后重命名一篇文章：它的 `updated_at` 会随之改变。
+
+列渲染时不带表名。因此在关联子查询中，`${posts.authorId} = ${counts.authorId}` 两侧都命名为内层表的列；外侧要写成 `${NEW.authorId}`。
+
+| 选项     | 取值                                                  |
+| -------- | ----------------------------------------------------- |
+| `on`     | 触发器监听的表                                        |
+| `timing` | `'before'` 或 `'after'`                               |
+| `event`  | `'insert'`、`'update'` 或 `'delete'`                  |
+| `of`     | 可选。用于 `'update'`，仅当这些列变化时触发           |
+| `when`   | 可选。接收行、返回 `WHEN` 条件的函数                  |
+| `run`    | 接收行、返回语句的函数，返回一个 `sql` 模板或一个数组 |
+
+#### 来自包的触发器
+
+包可以返回用于你的表的触发器。从 schema 导出它们：
+
+```ts
+// db/schema.ts
+import { integer, sqliteTable, text } from 'void/schema-d1';
+import { eventTriggers } from 'your-events-package';
+
+export const posts = sqliteTable('posts', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  title: text('title').notNull(),
+});
+
+export const [postInserted, postUpdated, postDeleted] = eventTriggers(posts, {
+  topic: 'post',
+  key: 'id',
+});
+```
+
+包用 `sqliteTrigger` 构建它们，因此 `void db generate` 会把它们当作你自己写的触发器处理。
+
+当 `event` 是变量而不是字面量时（例如在遍历事件的循环中），TypeScript 无法判断回调拿到的是哪些行。用 `SQLiteTriggerRows` 标注，并检查存在的是哪一行：
+
+```ts
+// db/schema.ts
+import { sql } from 'void/db';
+import { integer, sqliteTable, sqliteTrigger, text } from 'void/schema-d1';
+import type { SQLiteTriggerRows } from 'void/schema-d1';
+
+export const posts = sqliteTable('posts', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  title: text('title').notNull(),
+});
+
+export const changes = sqliteTable('changes', {
+  postId: integer('post_id').notNull(),
+  event: text('event').notNull(),
+});
+
+export const [postInserted, postUpdated, postDeleted] = (
+  ['insert', 'update', 'delete'] as const
+).map((event) =>
+  sqliteTrigger(`posts_${event}`, {
+    on: posts,
+    timing: 'after',
+    event,
+    run: (rows: SQLiteTriggerRows<typeof posts, typeof event>) => {
+      const row = 'NEW' in rows ? rows.NEW : rows.OLD;
+      return sql`INSERT INTO ${changes} (post_id, event) VALUES (${row.id}, ${sql.raw(`'${event}'`)})`;
+    },
+  }),
+);
+```
+
+#### 迁移如何处理触发器
+
+生成的触发器带有 `-- void:managed` 标记。改动的触发器会在同一份迁移中被删除并重建。当表变更重建某张表时，Void 随后重建该表的触发器。删除或重命名触发器是破坏性变更：检查迁移后在其中添加 `-- void:allow-destructive`。
+
+**已有触发器。** 如果较早的迁移已经创建了某个触发器，用相同的定义声明它。下一次 `void db generate` 会接管它，而不会重复创建。未声明的触发器保持原样，在表变更重建其表时会被重新放回。
+
+`void db push` 也会在本地数据库中创建、更新和删除已声明的触发器。push 失败或中断时，触发器保持原状。
+
+PostgreSQL 与 MySQL 不支持 `sqliteTrigger`。请用 [`void gen migration`](#手写迁移) 在迁移中手写它们。
+
 ## 查询
 
 Void 会从 `void/db` 重新导出所有常用的 [Drizzle 查询运算符](https://orm.drizzle.team/docs/select)，因此你不需要单独安装 `drizzle-orm`。从 `void/db` 导入 `db`，从 `@schema` 导入你的表。
@@ -247,7 +352,7 @@ const usersWithPosts = await db.query.users.findMany({
 
 当你想在代码里生成种子数据时，使用 `db/seed.ts`。导出一个默认函数或名为 `seed` 的函数。
 
-在种子文件与 schema 模块中可以使用应用的 TypeScript 别名。例如，像在路由里一样从 `@schema` 导入表，动态 `import()` 同样可用。如果你的 `tsconfig.json` 继承了 `.void/tsconfig.json`，在全新克隆的仓库里填充种子前请先运行 `void prepare`。
+在种子文件与 schema 模块中可以使用应用的 TypeScript 别名。例如，像在路由里一样从 `@schema` 导入表，动态 `import()` 同样可用。如果你的 `tsconfig.json` 继承了 `.void/tsconfig.json`，在全新克隆的项目里填充种子前请先运行 `void prepare`。
 
 ```ts title="db/seed.ts"
 import { defineSeed } from 'void/seed';
@@ -274,6 +379,10 @@ export default defineSeed<typeof import('./schema')>(async ({ db, schema }) => {
 ```sql title="db/seed.sql"
 INSERT INTO messages (text) VALUES ('Hello from SQL');
 ```
+
+## 测试
+
+要在 Vitest 中对已迁移的本地 D1 数据库运行查询，使用 `void/testing` 的 `createTestEnv()`。见[测试](/docs/testing#绑定)中的绑定部分。
 
 ## 从 schema 派生校验器
 
@@ -392,6 +501,10 @@ npm install arktype
 5. 用你的 PostgreSQL 客户端执行这个文件，遇错即停，并使用 Void 将要使用的数据库与 search path。它只记录文件名，既不会重跑其中的 SQL，也不改动 Drizzle 的历史。
 6. 让 Void 连上该数据库，然后运行 `void db status`，应当只有新增的迁移是待处理状态。直连 Cloudflare 部署时，在执行 `void deploy` 的 shell 或 CI 环境里设置 `DATABASE_URL`。
 
+## 改动其他表引用的 D1 表
+
+修改列的类型、默认值或 `NOT NULL` 会让 SQLite 删除并重建该表。在 D1 上，这会删除以 `onDelete: 'cascade'` 引用它的行。`void db generate` 生成的迁移会保留这些行。Void 会拒绝应用会丢失这些行的较早迁移或手写迁移，并指出需要改动哪些文件。见 [D1 上的表重建](/docs/reference/cli/database) 与[会删除相关行的迁移](/docs/reference/cli/database)。
+
 ## 手写迁移
 
 部署时，Void 会把 Drizzle schema 与 `db/migrations/meta/` 中的快照做比较。如果你有 SQL 迁移却没有这份元数据，运行 `void db generate` 会为同样的表再创建一个迁移。
@@ -406,7 +519,7 @@ npm install arktype
 检查并提交这份元数据，然后再次运行 `void deploy`。如果还没有任何数据库应用过这些 SQL，你也可以直接用 `void db generate` 生成的迁移替换它们。
 
 <Callout type="warn" title="statement-breakpoint">
-  对于包含触发器的 D1 迁移，以及包含触发器、存储过程、函数或事件的 MySQL 迁移，请在每个完整 SQL
+  在 D1 上，请改用 [`sqliteTrigger`](#触发器) 在 schema 中声明触发器。对于未声明的 D1 触发器，以及包含触发器、存储过程、函数或事件的 MySQL 迁移，请在每个完整 SQL
   语句之后添加一行 `--> statement-breakpoint`，包括触发器结尾的 `END;`。保持触发器主体完整。
 </Callout>
 

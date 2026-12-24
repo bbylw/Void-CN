@@ -60,7 +60,7 @@ void email alias <name> [--yes] [--project <name>]
 
 作为项目所有者，运行 `void email alias acme` 即可用 `acme@<mail domain>` 与 `acme+<tag>@<mail domain>` 收发邮件。请选一个可用、且符合项目 slug 规则的名字。五个字符或更短的名字需要允许短名称的套餐。
 
-alias 是永久的，在项目删除之前一直被占用。原来的 slug 地址仍然可用。CLI 会请求确认；在脚本与 CI 中使用 `--yes`。
+alias 是永久的。项目删除后，该 alias 会[为原所有者保留 30 天](/docs/platform/administration/projects)。原来的 slug 地址仍然可用。CLI 会请求确认；在脚本与 CI 中使用 `--yes`。
 
 在对外分享 alias 之前，请用当前 Void 版本重新部署，这样处理器才能收到预期的 `message.to` 地址。当项目的 `email/` 处理器与收件人规则就绪后收件才会开始；可用 `void email alias` 检查。
 

@@ -79,3 +79,11 @@ export const GET = defineHandler((c) => {
   return storage.list();
 });
 ```
+
+## 删除项目
+
+在 Void 平台上，每个项目有自己的桶。`void project delete` 会永久删除该桶及其中的所有文件，所以请先下载需要保留的内容。
+
+命令在文件删除完成之前就会返回。平台在后台删除文件，每两分钟最多 20,000 个，之后再删除桶。如果应用遗留了未完成的 multipart 上传，桶会一直保留到 Cloudflare [放弃该上传](https://developers.cloudflare.com/r2/buckets/object-lifecycles/)，大约在上次上传开始后一周。
+
+在你自己的 Cloudflare 账户上，Void 从不删除你的桶。不再需要时，请在 [Cloudflare](/docs/integrations/cloudflare) 中移除它们。

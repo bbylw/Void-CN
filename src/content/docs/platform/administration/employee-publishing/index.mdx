@@ -1,0 +1,147 @@
+---
+title: 让每位员工发布
+description: 搭建一个平台，公司内任何人都可以登录并发布内部应用，带公司登录、受保护应用与受限配额。
+---
+
+## 让每位员工发布
+
+常见的一种搭建方式：为公司内部应用准备一个平台，任何员工都可以登录后自行部署，无需请示。应用之间相互隔离，但默认设定假定你信任所有能部署的人：应用是公开的；在受限的 `standard` 套餐出现之前安装的平台，每个账户都有无限制的配额。
+
+本页为 Example Co 搭建这样一个平台：只有员工可以加入，应用保留在公司登录之后，每个账户有固定预算。命令以平台管理员身份运行：
+
+```sh
+void platform auth login
+```
+
+每一步只改一项设置，可以独立执行。先从登录开始，这样在你完成其余步骤之前，公司之外的人都无法加入。
+
+## 只有员工可以加入
+
+Example Co 用 Okta 登录，其 OIDC 登录名为 `company`，只有 `employees` 分组中的账户可以加入。把该分组加到登录方式：
+
+```sh
+void platform config auth configure company
+void platform config auth enable company
+```
+
+被问到允许的分组时输入 `employees`。请选用身份提供方管理员可控的分组，而不是成员可以自行加入的分组。启用该改动时会要求你登录一次以完成测试。
+
+然后让通过该登录的人自动创建账户。把注册规则保存为 `company-signup.json`：
+
+```json
+{ "mode": "company", "connections": ["company"], "access": false }
+```
+
+```sh
+void platform config auth admission --file company-signup.json --plan
+void platform config auth admission --file company-signup.json --yes
+```
+
+现在员工可以运行 `void connect <平台 URL>`，用 Okta 登录后部署。分组之外的人在账户创建之前就会被拒绝。
+
+公司规则也接受限定到你 Workspace 域名的 Google，或平台前面的 Cloudflare Access 防护。全部选项见[给用户开通访问权限](/docs/platform/administration/access#给用户开通访问权限)。信任 GitHub、不受限的 Google 或不带分组的 OIDC 的规则会被 Void 拒绝，因为那样任何人都能加入。
+
+注册规则在账户创建时检查。有人离开公司后，停用其账户：
+
+```sh
+void platform user suspend <user-id> --reason "Left Example Co"
+```
+
+## 应用保留在公司登录之后
+
+没有[项目零信任](/docs/platform/administration/zero-trust)时，每个应用在公网上都是公开的。开启它并保护新项目，这样应用默认仅限公司内部，除非有人另行选择：
+
+```sh
+printf '%s' "$ACCESS_API_TOKEN" | void platform zero-trust configure \
+  --identity-providers <okta-idp-id> \
+  --policies <employees-policy-id> \
+  --existing-projects protected \
+  --protect-new-projects \
+  --public-approval admin \
+  --token-stdin \
+  --yes
+```
+
+首次即使不带 `--protect-new-projects` 与 `--public-approval admin` 也会完成这两项。之前已配置的安装保留已保存的选择，因此要把两个 flag 都传上。之后再次 `configure`（例如轮换令牌）会保留这两项选择，除非你传入对应 flag。
+
+检查结果：
+
+```sh
+void platform zero-trust status --check
+```
+
+`--public-approval admin` 时，只有平台管理员可以把项目设为公开。所有者或项目管理员运行 `void project zero-trust public` 后，项目保持受保护，请求在 **Zero Trust** 页面的 **Public requests** 下等待，直到平台管理员批准或拒绝。见[批准公开项目](/docs/platform/administration/zero-trust#批准公开项目)。
+
+要让扫描同时检查线上部署，开启[项目公开前扫描](/docs/platform/administration/security-audits#项目公开前扫描)：
+
+```sh
+void platform security public-gate on
+```
+
+此后项目保持受保护，直到对其线上部署的扫描没有发现紧急问题。所有者可以附理由跳过扫描，但永远无法跳过未处理的紧急问题；每次跳过都会被记录并发送给平台管理员。`--public-approval admin` 时，只有平台管理员可以跳过扫描、把紧急问题标记为误报或已接受风险，或下调其严重程度。所有者仍可以把问题标记为已修复，下一次干净扫描会确认它。
+
+## 给每个账户设定预算
+
+新平台把 [`standard` 套餐](/docs/platform/administration/plans#注册默认)分配给新账户，它拥有 `pro` 的限额。在 `standard` 出现之前已有账户的平台，仍会给新账户 `custom` 套餐，而每个 `custom` 限额都是不限制的。单个账户就可能用掉平台全部的 AI、沙箱、Browser Run 与构建额度。
+
+要设定自己的预算，把 `standard` 复制为 `employee` 套餐。如果目录里没有 `standard`，先[把它补回](/docs/platform/administration/plans#注册默认)。
+
+```sh
+void platform config plans add employee --copy standard --name "Employee" --yes
+```
+
+用文件调整任意限额。省略的限额保留 `standard` 的值：
+
+```json
+{
+  "limits": {
+    "requestsPerMonth": 100000000,
+    "aiNeuronsPerMonth": 500000,
+    "sandboxMaxConcurrentInstances": 10,
+    "concurrentBuilds": 3,
+    "deploysPerDay": 3000
+  }
+}
+```
+
+```sh
+void platform config plans set employee --file employee-plan.json --plan
+void platform config plans set employee --file employee-plan.json --yes
+```
+
+把它设为新账户的默认套餐，然后迁移每个已有账户：
+
+```sh
+void platform config plans default employee --yes
+void platform user plan <user-id> employee --yes
+```
+
+更换默认套餐不会移动已有账户。团队需要更多额度时，给它单独的套餐。全部限额见[计划与限额](/docs/platform/administration/plans)。
+
+## 保留他人依赖的名称
+
+Void 会[保留](/docs/platform/administration/projects#保留的项目名称) `hr`、`payroll` 之类的名称。删除项目时，Void 会[保留其名称与邮箱别名 30 天](/docs/platform/administration/projects#已删除项目的名称)。这段时间内只有原所有者或平台管理员可以占用这两个名称。
+
+要在 30 天之外继续保留另一个名称（例如 `handbook`），在保留期结束前用管理员账号部署一个占位项目：
+
+```sh
+mkdir placeholder && echo 'Reserved' > placeholder/index.html
+void deploy --project handbook --dir placeholder
+```
+
+占位项目存在期间，其他人无法用该名称创建项目。五个字符及以内的名称需要允许短 slug 的套餐；除 `free` 外的每个内置套餐都允许。
+
+## 邮件只发给已验证收件人
+
+在启用[邮件](/docs/platform/administration/email)的平台上，把收件人策略保持为 `verified`，这样应用只能给项目已验证的地址发信：
+
+```sh
+void platform email policy
+void platform email policy-set verified
+```
+
+应用从自己的 `<name>@<邮件域名>` 地址发信，但可以任选显示名。提醒员工在相信一封邮件之前核对地址，而不是显示名。
+
+## 域名只供 Void 应用使用
+
+同一应用域名下的应用设置的 cookie 会被那里的其他应用收到。使用一个只服务 Void 应用的应用域名，并把平台 API 与后台放在另一个域名上。见[添加域名](/docs/platform/installation/domains#添加域名)。

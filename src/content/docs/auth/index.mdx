@@ -79,6 +79,12 @@ export const loader = defineHandler((c) => {
 await auth.signOut();
 ```
 
+登录或退出，或任何其他会改变会话的调用，都会清除当前标签页中由 [Pages](/docs/pages-routing#预取) 预取或缓存的页面数据。`createAuthClient` 创建的客户端行为相同。下次导航到带有 [`clientProps`](/docs/pages-routing/loaders) 的页面时也会重新请求服务端，因此中间件会按新会话执行，布局拿到其共享数据。
+
+Void 认证客户端退出登录、吊销所有会话，或登录并直接收到会话时，同源下其他已打开的 Pages 标签页会重新加载当前 URL。这会重置内存中的状态，并可能丢弃未保存的编辑。发起调用的标签页保留导航控制权。
+
+标签页通过 `localStorage` 中的变更标记检测，并在恢复时再次检查。标记不包含任何用户数据或凭据。这依赖共享存储，且不覆盖客户端之外产生的变更，例如服务端重定向回调或会话过期。
+
 ## 配置
 
 满足以下任一条件时认证会自动开启：
@@ -121,13 +127,13 @@ AUTH_GITHUB_CLIENT_SECRET=
 import { getAuth, getSession, getUser, requireAuth } from 'void/auth';
 ```
 
-| 函数                                | 返回                             |
-| ----------------------------------- | -------------------------------- |
-| `getUser()`                         | 当前的 `AuthUser \| null`        |
-| `getSession()`                      | `{ user, session } \| null`      |
-| `requireAuth(c)`                    | 已认证的用户，否则抛出 401       |
-| `requireAuth(c, { throwRedirect })` | 已认证的用户，否则抛出登录重定向 |
-| `getAuth(c)`                        | 该请求的 Better Auth 实例        |
+| 函数                                | 返回                                                             |
+| ----------------------------------- | ---------------------------------------------------------------- |
+| `getUser()`                         | 当前的 `AuthUser \| null`                                        |
+| `getSession()`                      | `{ user, session } \| null`                                      |
+| `requireAuth(c)`                    | 已认证的用户，否则抛出 401                                       |
+| `requireAuth(c, { throwRedirect })` | 已认证的用户，否则抛出登录重定向                                 |
+| `getAuth(c)`                        | 服务于该请求的 Better Auth 实例，含从 `auth.ts` 推断出的插件 API |
 
 从 `void/auth` 导入 `AuthUser` 与 `AuthSession` 用于类型标注。它们的字段来自你的 Better Auth 插件与 `user.additionalFields`，例如 `admin()` 带来的 `role`，类型由根目录的 `auth.ts` 推断得出。
 
@@ -173,9 +179,46 @@ export const postTable = sqliteTable('post', {
 ## 行为
 
 - **会话存储**：认证会话使用与你应用相同的数据库。部署时如果缺少 `BETTER_AUTH_SECRET`，Void 会自动创建，并在后续部署中复用。本地开发无需设置密钥；若要在本地预览生产构建，请提供 `BETTER_AUTH_SECRET`。
-- **缓存**：已登录请求的响应会带上 `Cache-Control: no-store`，浏览器缓存与共享缓存都不会保留用户数据。当路由自己设置 `no-store`，或同时设置 `private` 与 `no-cache` 时会保留自己的策略。若要用 `304` 响应重复请求，请使用 Hono 的 `etag()` 中间件搭配 `private, no-cache`。如果自己设置 ETag，请确保它按用户区分，否则 `304` 会复用另一个账号的页面。构建产物与 `public/` 里的静态文件对已登录请求保留各自的缓存策略，浏览器因此能复用已缓存的 JS 与 CSS。由你的应用处理请求时，策略会被标记为 `private`；刷新会话 cookie 的请求则使用 `no-store`。
-- **跨源请求**：来自其他源的 `POST`、`PUT`、`PATCH`、`DELETE` 请求与 WebSocket 连接不会使用已登录的会话，除非该源在 `trustedOrigins` 中。
-- **限流**：部署在 Cloudflare 上的应用会按客户端 IP 限制认证请求次数（Better Auth 的默认值，例如每 10 秒 3 次登录尝试），每个 Worker 实例各自计数。在 `auth.ts` 中通过 `rateLimit` 修改或关闭限制。若要在多个实例间共享同一计数，设置 `rateLimit: { storage: 'database' }`，然后对直接部署到 Cloudflare 的应用运行 `void db generate`。
+
+### 已登录响应的缓存
+
+默认情况下，已登录请求的响应使用 `Cache-Control: no-store`。包含敏感账号数据的页面保留该默认策略。
+
+要重新验证个性化响应，请设置 `private, no-cache` 并使用 Hono 的 [`etag()`](https://hono.dev/docs/middleware/builtin/etag) 中间件。`ETag` 匹配时服务端可以返回 `304`。若自行生成标签，需让它同时区分用户与内容。该策略下浏览器会保留一份副本，因此退出登录后后退按钮仍可能显示页面。Void 也会遵循路由自身的 `no-store` 指令。
+
+OpenSearch 描述对所有人都是相同的。普通[服务端路由处理函数](/docs/server-routing)可以发送 `public, max-age=86400`，这样已登录访客的浏览器可复用一天。Void 会把 `public` 改为 `private`，保留新鲜度并去除 `s-maxage` 与 CDN 缓存头。若响应设置了 cookie（包括刷新会话），Void 会发送 `no-store`。
+
+```ts
+// routes/opensearch.xml.ts
+import { defineHandler } from 'void';
+
+const description = `<?xml version="1.0"?>
+<OpenSearchDescription xmlns="http://a9.com/-/spec/opensearch/1.1/">
+  <ShortName>Example</ShortName>
+  <Url type="text/html" template="https://example.com/search?q={searchTerms}"/>
+</OpenSearchDescription>`;
+
+export const GET = defineHandler((c) =>
+  c.body(description, 200, {
+    'Content-Type': 'application/opensearchdescription+xml',
+    'Cache-Control': 'public, max-age=86400',
+  }),
+);
+```
+
+仅当响应体**与请求头**对每个用户都完全相同时才使用 `public`，并在处理函数本身中设置。若中间件添加了按用户区分的请求头，它也必须自行设置 `Cache-Control`。
+
+对于已登录请求，当中间件或[请求头规则](/docs/edge/headers)提供或修改新鲜度策略、响应为 Pages 响应、或处理函数由 `defineHandler(middleware, handler)` 组合而成时，Void 回退为 `no-store`。显式的 `private, max-age` 同样会变为 `no-store`，因为同一浏览器可能登录另一个账号。
+
+构建产物与 `public/` 里的静态文件对已登录请求保留各自的缓存策略，浏览器因此能复用已缓存的 JavaScript 与 CSS。由你的应用处理请求时，策略会被标记为 `private`；刷新会话 cookie 的请求则使用 `no-store`。
+
+### 跨源请求
+
+若前端位于另一个源，请将其加入 `trustedOrigins`（见[自定义](#自定义)）。跨源的 `POST`、`PUT`、`PATCH`、`DELETE` 与 WebSocket 请求随后即可使用已登录会话。若路由读取自己的 cookie，请自行检查请求的 `Origin`，例如使用 Hono 的 [`csrf()`](https://hono.dev/docs/middleware/builtin/csrf) 中间件。
+
+### 登录限流
+
+部署在 Cloudflare 上的应用会应用 Better Auth 按 IP 的限制，包括每十秒三次登录尝试。每个 Worker 实例分别计数。在 `auth.ts` 中通过 `rateLimit` 修改或关闭限制。若要在多个实例间共享同一计数，设置 `rateLimit: { storage: 'database' }`，然后对直接部署到 Cloudflare 的应用运行 `void db generate`。
 
 ## 代理与端到端测试
 
@@ -223,16 +266,174 @@ export default defineAuth(({ defaults }) => ({
 
 `defaults` 已经包含了 Void 的约定。请显式扩展它，而不是期待深度合并。
 
-如果认证钩子用到的辅助函数导入了 `@auth-schema`，请在钩子内部用 `await import('./server/users')` 加载它：全新的克隆仓库里，生成的 schema 还不存在。当你自己的表引用了认证 schema 时，导入这些表的辅助函数同理。
+### 每个源一份配置
 
-## 数据库与迁移
+Void 为应用服务的每个源构建一个 Better Auth 实例，并在后续请求中复用。配置函数在实例构建时运行，接收 `defaults`、`env`、`dialect` 与 `origin`（站点地址，例如 `https://example.com`）。它拿不到 request，因为一位访客的请求会决定其后所有人的配置。按请求读取的值请放在钩子中，例如从 `ctx.request` 或 `ctx.headers` 读取。
 
-认证表与应用自己的表放在一起。本地开发期间，Void 会自动创建它们。dev 服务器运行时，保存 `auth.ts`（或它导入的本地文件）会更新 Void 为应用生成的认证 schema；新增的认证表与列会在下次启动 dev 服务器时创建到本地数据库中。
+读取 `request` 的 `auth.ts` 会停止类型检查，并在运行时抛出异常。请改用 `origin`：
 
-Void 平台会自动创建认证表。直接部署到 Cloudflare 时，请把它们包含进你已提交的迁移中：
+```ts
+// Before
+export default defineAuth(({ defaults, request }) => ({
+  ...defaults,
+  trustedOrigins: [new URL(request.url).origin, 'https://admin.example.com'],
+}));
 
-```bash
-void db generate
+// After
+export default defineAuth(({ defaults, origin }) => ({
+  ...defaults,
+  trustedOrigins: [origin, 'https://admin.example.com'],
+}));
 ```
 
-部署前检查并提交生成的 SQL。Void 会包含你的认证配置与插件表，你不需要在 `db/schema.ts` 中重复它们，也不需要运行 Better Auth 的 CLI。
+如果配置曾按访客或路径做出选择，请把该选择移入钩子。
+
+如果认证钩子用到的辅助函数导入了 `@auth-schema`，请在钩子内部用 `await import('./server/users')` 加载它：全新的克隆项目里，生成的 schema 还不存在。当你自己的表引用了认证 schema 时，导入这些表的辅助函数同理。
+
+完整可选项见官方 [Better Auth 选项参考](https://www.better-auth.com/docs/reference/options)。
+
+## 在 Void 平台上登录
+
+在开启[项目零信任](/docs/platform/administration/zero-trust)的 Void 平台上，当应用自身没有认证时，受保护项目通过 Cloudflare Access 为访客登录。与使用其他登录方式一样调用 `getUser()` 或 `requireAuth()`，无需任何配置。
+
+```ts
+// pages/index.server.ts
+import { defineHandler } from 'void';
+import { requireAuth } from 'void/auth';
+
+export const loader = defineHandler((c) => {
+  const user = requireAuth(c);
+  return { email: user.email, name: user.name };
+});
+```
+
+应用具备自身认证的条件是：存在 `auth.ts`，或在 `void.config.ts` 中设置了 `auth.providers`。无论项目如何受保护，这类应用都会保留自己的登录方式、用户与会话，因此平台管理员保护或开放项目都不会改变谁能登录。要用 Access 为访客登录，需在 `auth.ts` 中添加 [`cloudflareAccess()`](#cloudflare-access)。
+
+访客首次访问时，Void 依据 Access 验证过的邮箱与姓名创建用户。项目处于受保护状态期间，Void 默认的邮箱密码登录关闭；项目转为公开后才会开启。
+
+要在 `void dev` 中试用，设置 `VOID_DEV_ACCESS_EMAIL=dev@example.com`。
+
+平台在应用运行前先为项目验证 Access 令牌。Void 在每个请求上为该人登录，并仅依据请求做出判断，因此保护状态变更无需重新部署即可生效：
+
+| 请求                                     | 登录者                                                              | 邮箱密码登录           |
+| ---------------------------------------- | ------------------------------------------------------------------- | ---------------------- |
+| 受保护项目                               | Access 验证通过的人；其他任何人的会话都会结束                       | 关闭：相关端点返回 404 |
+| 公开项目                                 | 以邮箱密码登录的人                                                  | 开启                   |
+| 由你自行管理 Access 应用的自定义域名     | 与公开项目相同，除非添加 [`cloudflareAccess()`](#cloudflare-access) | 开启                   |
+| 带 `VOID_DEV_ACCESS_EMAIL` 的 `void dev` | 该邮箱，与受保护项目相同；姓名为 `@` 之前的部分                     | 关闭                   |
+| 未设置该变量的 `void dev`                | 与公开项目相同                                                      | 开启                   |
+
+- Void 按邮箱查找用户。令牌中没有姓名时，用户以邮箱 `@` 之前的部分命名；令牌带有姓名后则采用令牌姓名。访客自己改过的姓名会保留。
+- 若该邮箱的账号已存在，Access 会将此人登录到该账号。当账号邮箱未验证时，Void 会在其首次受保护访问时先删除该账号的密码与会话——即使访问来自一个已经登录该账号的浏览器也如此，因为项目公开期间任何人都可能用该邮箱注册过。Void 的邮箱密码注册不验证邮箱，因此这种情况适用于所有以此方式创建的账号。此后约一分钟内，只有 Access 能登录该账号：其他任何对该账号的请求（例如已经在进行中的密码登录）都会失败，且不会留下密码或会话。
+- 在受保护项目上，应用只提供 `/api/auth/get-session` 与 `/api/auth/sign-out`。服务端代码仍可通过 [`getAuth(c).api`](#调用-better-auth-的-api) 调用 Better Auth。
+- `auth.signOut()` 会结束 Void 会话，但只要 Access 仍在为访客登录，下一个请求又会开启新会话。要同时退出 Access，请把访客送往 `/cdn-cgi/access/logout`。
+- 不带邮箱的请求（例如 Access 服务令牌）没有用户。
+
+### 项目转为公开时
+
+平台管理员可以把受保护项目设为公开。届时 Void 的邮箱密码登录生效，任何人都可以注册。要保持公开项目关闭，请改用 [`cloudflareAccess()`](#cloudflare-access) 为访客登录；它会在每个请求上关闭其他登录方式，因此公开项目不会登录任何人。
+
+Access 开启的会话会持续到过期或访客退出登录。Access 创建的用户、以及被 Access 接管账号的用户都没有密码，Void 默认登录方式也无法设置密码。在项目公开之前，请为他们提供重新进入的途径：
+
+- **密码重置**：通过 `sendResetPassword` 发送重置链接。保留 `...defaults.emailAndPassword`，其中包含 Void 的密码哈希逻辑。
+
+  ```ts
+  // auth.ts
+  import { defineAuth } from 'void/auth';
+  import { sendEmail } from 'void/email';
+
+  export default defineAuth(({ defaults }) => ({
+    ...defaults,
+    emailAndPassword: {
+      ...defaults.emailAndPassword,
+      enabled: true,
+      sendResetPassword: async ({ user, url }) => {
+        await sendEmail({
+          to: user.email,
+          subject: 'Set your password',
+          text: `Set a password for your account: ${url}`,
+        });
+      },
+    },
+  }));
+  ```
+
+  访客通过 `auth.requestPasswordReset({ email, redirectTo: '/reset-password' })` 请求链接，`redirectTo` 处的页面再用 `auth.resetPassword({ newPassword, token })` 设置密码。参见 Better Auth 的[密码重置](https://www.better-auth.com/docs/authentication/email-password#request-password-reset)。平台的共享发件方只能送达[已验证收件人](/docs/email/sending#添加收件人)，因此人数稍多时请使用自己的发件方或社交提供方。
+
+- **社交提供方**：例如在 `void.config.ts` 中设置 `auth: { providers: ['email', 'github'] }`。用它登录时，会按 Better Auth 的[账号关联](https://www.better-auth.com/docs/concepts/users-accounts#account-linking)规则通过邮箱找到既有用户。
+
+任一种方式都会让应用具备自身认证，因此 Access 登录在你部署该配置时即停止，而不是等到项目公开。在此之前，访客仍需先通过 Access 才能到达应用，再用应用自己的方式登录。
+
+若项目再次变为受保护状态且应用仍无自身认证，Access 会在下一个请求上做出判断：同一邮箱的会话继续，其他任何人的会话结束。保留了重置发件方或社交提供方的应用会保留自己的登录方式。要再次用 Access 为访客登录，添加 [`cloudflareAccess()`](#cloudflare-access)。
+
+Astro 等框架应用暂时还不能在 Void 平台上使用 Void 认证。请改用 [`getAccessIdentity()`](/docs/platform/administration/zero-trust) 读取访客身份。
+
+## Cloudflare Access
+
+若 [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/) 用你自行管理的 Access 应用保护应用域名，`cloudflareAccess()` 会依据 Access 身份为访客登录，无需密码或单独的社交登录。在 Void 平台上，没有自身认证的应用不需要它：见[在 Void 平台上登录](#在-void-平台上登录)。带有 `auth.ts` 的应用添加它即可用 Access 登录。
+
+把 `cloudflareAccess()` 加入 `auth.ts` 的 `plugins`。Access 在请求抵达 Void 之前完成登录，插件在该请求上验证令牌。
+
+```ts
+// auth.ts
+import { defineAuth } from 'void/auth';
+import { cloudflareAccess } from 'void/auth/cloudflare-access';
+
+export default defineAuth(({ defaults, env }) => ({
+  ...defaults,
+  plugins: [
+    cloudflareAccess({
+      teamDomain: 'https://your-team.cloudflareaccess.com',
+      // A set but empty ACCESS_AUD signs nobody in instead of using the default.
+      audience:
+        typeof env.ACCESS_AUD === 'string' ? env.ACCESS_AUD.split(',') : 'your-application-aud-tag',
+      devUser: { email: 'dev@example.com', name: 'Local Dev' },
+    }),
+  ],
+}));
+```
+
+在 Cloudflare One 的 **Settings** 下查找团队域名，在 Access 应用页面上查找作为 **Application Audience (AUD) Tag** 的 audience。团队域名必须是不带路径的 `https` 源站；其他形式会在认证启动时抛出异常。多个 Access 应用覆盖该应用时传入数组。
+
+空 audience 会关闭登录并记录错误。示例中只有未设置的 `ACCESS_AUD` 才会选用默认值。保留这一区分可避免空白覆盖项放行来自其他应用的访客。
+
+把整个应用置于 Access 应用之后。未携带令牌抵达的请求会退出访客登录并删除会话；包括应用未覆盖的路径、Bypass 策略以及不带邮箱的服务令牌。从其他站点链接到这类路径可能导致你的访客被退出登录。
+
+Void 在每个请求上验证 Access 添加在 `Cf-Access-Jwt-Assertion` 请求头中的签名令牌，对照团队签名密钥、签发方、audience 与过期时间检查令牌。访客首次访问时，Void 依据令牌的邮箱与姓名创建用户，或登录到该邮箱的既有账号。此后 `getUser()` 与 `requireAuth(c)` 的行为与其他登录方式一致。
+
+- 会话只在请求持续携带同一人的有效令牌期间有效；缺失令牌的请求结束会话，他人令牌则替换它。
+- 无法获取 Access 签名密钥时，请求被退出登录，但会话保留。
+- Void 只读取 `Cf-Access-Jwt-Assertion` 请求头，忽略未签名的 `Cf-Access-Authenticated-User-Email` 请求头与 `CF_Authorization` cookie。在 Void 平台上保留该插件时，它使用平台验证过的身份，且平台验证过的 AUD 仍必须出现在 `audience` 中；请向平台管理员索取。每个请求还会以 [`Void-Access-Audience`](/docs/platform/administration/zero-trust) 携带该值。
+- 应用只提供 `/api/auth/get-session` 与 `/api/auth/sign-out`；其他认证端点返回 `404`，因此不要把该插件与邮箱或社交登录混用。
+- `auth.signOut()` 会结束 Void 会话，但只要 Access 仍在登录，下一个请求又会开启新会话。要同时退出 Access，请把访客送往 `/cdn-cgi/access/logout`。
+- 来自其他源的 `POST` 或 WebSocket 连接不会登录访客，除非该源在 `trustedOrigins` 中。
+- 没有会话的 WebSocket 升级会从该连接的 Access 令牌取用户，不保存会话。浏览器页面的 WebSocket 使用其页面会话；不保留 cookie 的客户端（例如 Node 脚本）连接时不会留下会话。
+  - 该连接的 `getSession()` 所持 ID 匹配不到已保存的会话。要在访问被撤销时[关闭连接](/docs/websockets)，请按用户 ID 作为键。
+  - `databaseHooks.session.create` 不会为它运行，因此这些钩子添加的字段缺失。
+- `devUser` 在 `void dev` 中请求不带 Access 令牌时登录。它绝不会改动既有账号的登录方式，也不会标记其邮箱为已验证。生产构建忽略它。
+- 邮箱从未验证的既有账号在首次 Access 登录时会丢失登录方式与会话。见[邮箱未验证的账号](#邮箱未验证的账号)。
+- `appCallUsers` 决定[来自其他应用的调用](/docs/calling-another-app)是否获得本地用户：省略时，应用调用中 `getUser()` 为 `null`；`'existing'` 匹配邮箱已验证的既有用户；`'create'` 同时创建新用户。其他取值均为错误。
+
+无论直接部署到 Cloudflare 还是部署到 Void 平台，行为相同，无需额外绑定或付费功能。要在 Void 平台上不使用 Void 认证而读取访客身份，请使用 [`getAccessIdentity()`](/docs/platform/administration/zero-trust)。
+
+<Callout type="warn" title="在 Void 平台上选择 audience">
+  结合[项目零信任](/docs/platform/administration/zero-trust)，请向平台管理员索取访客登录主机名对应的团队域名与 AUD 标签。
+
+- 平台提供的项目 URL 及其 `workers.dev` 测试 URL，使用共享项目应用的 AUD。
+- 受管自定义域名，使用项目自定义域应用的 AUD；一个应用覆盖该项目全部受管自定义域名。
+- 若访客在两类地址上都登录，请在 `audience` 数组中传入两个 AUD 标签。
+</Callout>
+
+### 邮箱未验证的账号
+
+在邮箱所有者证明归属之前，任何人都可能用该邮箱注册过，例如通过不验证邮箱的 Void 邮箱密码注册。因此首次通过 Access 登录到邮箱从未验证的账号时，Void 会先：
+
+- 删除账号的密码与所有关联登录，包括随其保存的提供方令牌；
+- 结束账号的所有会话。
+
+然后标记邮箱为已验证，并在同一请求中为此人登录。用户、其 ID 以及应用中该用户的数据保留不变。邮箱已验证的账号登录时不做改动。
+
+如果访客也可以不通过 Access 登录到你的应用（例如移除 `cloudflareAccess()` 之后，或从调用 Better Auth 服务端 API 的表单），经历过上述流程的账号需要重新获得登录方式：
+
+- **密码**：按[项目转为公开时](#项目转为公开时)所述通过 `sendResetPassword` 发送重置链接。重置会为同一用户创建新密码。仅服务端可用的 `auth.api.setPassword()` 同样可为已登录的人设置密码。
+- **社交登录**：用报告邮箱已验证的提供方登录时，会按 Better Auth 默认的[账号关联](https://www.better-auth.com/docs/concepts/users-accounts#account-linking)规则重新关联到该账号。在 Access 登录之前，Better Auth 拒绝把提供方关联到未验证账号。

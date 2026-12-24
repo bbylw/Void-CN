@@ -49,7 +49,7 @@ Void 提供两个技能：
 - **`void`：** 应用开发用到的命令与文档。
 - **`migrate-vite-cloudflare-to-void`：** 把现有 `@cloudflare/vite-plugin` 应用迁移到 Void 的技能。
 
-当 `void init` 检测到受支持的智能体时，它会从你已安装的 Void 包中链接这些技能。例如 Claude Code 使用 `.claude/skills/`，Codex 使用 `.agents/skills/`。全局安装的技能在没有本地包可用时，可以使用自带的文档。
+当 `void init` 检测到受支持的智能体时，它会从你已安装的 Void 包中链接这些技能。例如 Claude Code 使用 `.claude/skills/`，Codex 使用 `.agents/skills/`。全局安装的技能在没有本地包可用时，可以使用自带的文档。再次运行 `void init` 会修复因升级或更换包管理器而遗留的技能链接；如果该路径上存在其他文件或链接，它会保留原样并给出告警。
 
 <Callout type="tip">
   如果你使用的智能体不在自动检测范围内，可以手动指向随 `void` 包一起提供的 Markdown 指南与参考，位于
@@ -80,7 +80,7 @@ Void 的很多设计本身就是为了让编程智能体更容易写对：
 
 ## 给智能体的建议
 
-在仓库的 `AGENTS.md` 中写清楚以下内容，可以显著提升智能体的产出质量：
+在项目的 `AGENTS.md` 中写清楚以下内容，可以显著提升智能体的产出质量：
 
 1. 项目使用的数据库方言（D1 / PostgreSQL / MySQL）与表结构约定
 2. 页面采用服务端渲染还是客户端渲染（是否导出 `ssr = false`）

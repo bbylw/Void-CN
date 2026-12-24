@@ -11,12 +11,14 @@ description: 缓存渲染好的页面并在后台刷新它，访客可以继续�
 
 要让渲染出的页面保持新鲜一分钟，请在 `void.config.ts` 中把 `routing.revalidate` 设为 `60`。取值以秒为单位：
 
-```json
-{
-  "routing": {
-    "revalidate": 60
-  }
-}
+```ts
+import { defineConfig } from 'void/config';
+
+export default defineConfig({
+  routing: {
+    revalidate: 60,
+  },
+});
 ```
 
 把 TTL 设为 `0` 会改为每次请求都渲染。要在全应用范围内关闭 ISR 与边缘预渲染，请设置 `routing.isr: false`。你仍然可以在[构建期生成静态 HTML](/docs/ssg)。
@@ -25,17 +27,19 @@ description: 缓存渲染好的页面并在后台刷新它，访客可以继续�
 
 可以用对象为不同的 URL 模式设置不同的 TTL：
 
-```json
-{
-  "routing": {
-    "revalidate": {
-      "/": 60,
-      "/docs/*": 31536000,
-      "/user/*": 0,
-      "*": 30
-    }
-  }
-}
+```ts
+import { defineConfig } from 'void/config';
+
+export default defineConfig({
+  routing: {
+    revalidate: {
+      '/': 60,
+      '/docs/*': 31536000,
+      '/user/*': 0,
+      '*': 30,
+    },
+  },
+});
 ```
 
 规则按顺序匹配，第一条命中的生效。`*` 匹配任意字符，包括 `/`。
@@ -87,15 +91,17 @@ export const GET = defineHandler(async (c) => {
 - `x-revalidate: 0`：本次响应跳过缓存
 - `x-revalidate: 300`：改为缓存 5 分钟
 
-只有完整的 `200` 响应会被缓存。带 `Cache-Control: private`、`no-store` 或 `no-cache` 的响应，或任何带 `Set-Cookie` 头部的响应，都只属于该次请求。如果原本公开的页面开始返回这些头部之一，Void 会移除它的缓存响应。
+只有完整的 `200` 响应会被缓存。带 `Cache-Control: private`、`no-store` 或 `no-cache` 的响应，或任何带 `Set-Cookie` 头部的响应，都只属于该次请求。如果原本公开的页面开始返回这些头部之一，Void 会移除它的缓存响应。如果页面开始返回重定向，Void 也会移除其缓存响应，后续访客收到重定向。
 
-会随请求头部变化的响应，例如 `Vary: Accept-Language` 或 `Vary: Origin`，会实时渲染；`Vary: *` 同样会关闭共享缓存。Void 的 `X-VoidPages` 头部受支持，因为 HTML 与 Pages JSON 各有独立的缓存响应。
+会随请求头部变化的响应，例如 `Vary: Accept-Language` 或 `Vary: Origin`，会实时渲染；`Vary: *` 同样会关闭共享缓存。页面仍然可缓存，因为完整页面加载和客户端导航各有独立的缓存响应。客户端导航读取随 HTML 一起缓存的页面数据，除非 loader[判断了请求方式](/docs/pages-routing/loaders)；此时客户端导航每次都运行 loader，HTML 仍保持缓存。
 
 ## 绕过缓存
 
-带 `Cookie`、`Authorization` 或 Cloudflare Access 的 `Cf-Access-Jwt-Assertion` 头部的请求会绕过 ISR 缓存。
+带 `Cookie`、`Authorization`、Cloudflare Access 的 `Cf-Access-Jwt-Assertion` 头部，或 Void 平台的任何 [`Void-Access-*` 头部](/docs/reference/headers#应用可以读取的头部)的请求，会绕过 ISR 缓存。
 
 请求其他格式，例如 `Accept: text/event-stream` 或 `Accept: text/markdown`，会让处理器在每次请求上都运行。
+
+Content Security Policy 使用 nonce 的响应不会被存储，因为每个访客拿到的 nonce 都相同。设置了 [`csp`](/docs/pages-routing/content-security-policy) 后，页面每次请求都渲染，`void build` 会列出设置了 `revalidate` 的页面。
 
 ## 缓存键与 rewrite
 

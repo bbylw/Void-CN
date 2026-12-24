@@ -7,7 +7,7 @@ description: 在隔离的 Cloudflare Sandbox 中运行命令、处理文件、�
 
 ## 前置要求
 
-部署到 Cloudflare 需要 [Workers Paid](https://dash.cloudflare.com/?to=/:account/workers/plans) 以及 Containers 访问权限。本地开发以及需要构建镜像的直接部署，需要本机运行 Docker。团队平台的 runtime token 需要 Account / Containers: Edit 和 Account / Cloudchamber: Edit 权限。
+部署到 Cloudflare 需要 [Workers Paid](https://dash.cloudflare.com/?to=/:account/workers/plans) 以及 Containers 访问权限。需要构建镜像的直接部署离不开 Docker。本地环境下 `void dev` 没有 Docker 也能运行，但沙箱需要；见[本地开发](#本地开发)。团队平台的 runtime token 需要 Account / Containers: Edit 和 Account / Cloudchamber: Edit 权限。
 
 ## 运行一条命令
 
@@ -26,6 +26,24 @@ export const POST = defineHandler(async (c) => {
 ```
 
 只要从 `void/sandbox` 导入，Void 就会启用所需的资源。本地开发、直接部署到 Cloudflare 以及团队平台共用同一套运行时 API。
+
+## 本地开发
+
+沙箱运行在由 `void dev` 通过 Docker 构建的容器里。使用沙箱之前，请先启动 Docker，再启动开发服务器。
+
+没有 Docker 时，`void dev` 仍然可以启动，应用其余部分照常工作，因此你可以继续开发其他路由并运行其测试。开发服务器启动时会打印：
+
+```txt
+[void] Docker isn't running, so sandboxes are unavailable. Start Docker and restart the dev server to use them.
+```
+
+之后每次 `getSandbox()` 调用都会以 `SandboxUnavailableError` reject：
+
+```txt
+SandboxUnavailableError: Docker isn't running, so sandboxes are unavailable in the dev server. Start Docker and restart the dev server.
+```
+
+重新启动 Docker 并重启开发服务器，即可再次使用沙箱。
 
 ## 运行时 API
 
@@ -47,7 +65,7 @@ const result = await sandbox.run(['node', '--version'], {
 
 Sandbox 操作返回 Promise。`run()` 解析出的结果里 `stdout` 与 `stderr` 是 `ArrayBuffer`，并带上命令的退出码。触达用量限制时会用 [`UsageLimit`](#用量限制) reject；其他失败按常规方式 reject。
 
-`exec()` 解析出一个进程。等待 `process.output()` 可以收集它的输出与退出码，或者读取各个流并等待 `process.exitCode`。等待完成会让一条长命令在其输出停顿期间继续保持活跃；无人看管的后台命令可能在 Sandbox 进入空闲时被中止。运行时限制可能直到命令成功启动之后才在完成阶段 reject。
+`exec()` 解析出一个进程。等待 `process.output()` 可以收集它的输出与退出码，或者读取各个流并等待 `process.exitCode`。等待完成会让一条长命令在其输出停顿期间继续保持活跃；无人看管的后台命令可能在 Sandbox 进入空闲时被中止（见[空闲停止](#空闲停止)）。运行时限制可能直到命令成功启动之后才在完成阶段 reject。
 
 用 `stdin: 'pipe'` 获得一个可写入的输入流。`kill(signal?)` 停止一个进程，`resize(cols, rows)` 调整它的终端尺寸。
 
@@ -55,15 +73,31 @@ Sandbox 操作返回 Promise。`run()` 解析出的结果里 `stdout` 与 `stder
 
 要访问容器内的服务，请等待 `sandbox.fetch(port, new Request(url))`。`sandbox.running()` 检查容器是否在运行；`sandbox.destroy()` 停止它。
 
-在原生 Cloudflare 部署上，`sandbox.fetch()` 还支持 WebSocket 升级请求。把它的响应从你的 Worker 处理器返回，即可把客户端连到容器。托管的 Void 部署暂不支持 WebSocket 升级。
+`sandbox.fetch()` 在原生 Cloudflare 部署与托管的 Void 部署上都支持 WebSocket 升级请求。把它的响应从你的 Worker 处理器返回，即可把客户端连到容器：
 
-`getSandbox()` 的选项包括 `inactivityTimeoutMs`（默认十分钟，最长六小时）、`enableInternet`（默认 `false`）以及字符串 `labels`。联网与 labels 在下次容器启动时生效。`binding` 用于选择一个自定义的原生绑定；托管平台使用配置好的绑定。
+```ts
+import { defineHandler } from 'void';
+import { getSandbox } from 'void/sandbox';
+
+export const GET = defineHandler(async (c) => {
+  const sandbox = await getSandbox('default');
+  return sandbox.fetch(3000, c.req.raw);
+});
+```
+
+托管 WebSocket 需要升级后的平台以及一次新的部署。先用 `void platform upgrade` 升级平台，再重新部署应用。在此之前，尚未升级的平台会用普通的 `404 Not found` 响应应答 WebSocket 升级，升级前完成的部署则会以 `SandboxUnavailableError` reject。
+
+`getSandbox()` 的选项包括 `inactivityTimeoutMs`（默认十分钟，最长六小时）、`enableInternet`（默认 `false`）、字符串 `labels`，以及[快照](#快照)选项 `snapshot` 与 `snapshotOnIdle`。联网、labels 与快照在下次容器启动时生效。`binding` 用于选择一个自定义的原生绑定；托管平台使用配置好的绑定。
+
+Void 平台可以通过[出站网络策略](/docs/platform/administration/operations)关闭沙箱的联网权限。在这类平台上，以 `enableInternet: true` 启动的沙箱会以 `SandboxUnavailableError` reject，请不要传 `enableInternet` 启动它。如果平台在你上次部署之后才开启该策略，你的沙箱会被拒绝，直到重新部署；`void project status` 会给出提示。
 
 要让同一份代码在两种部署目标上都能运行，请使用 `getSandbox()`。直接通过 `c.env.SANDBOX` 访问只在本地和原生 Cloudflare 部署上可用。
 
 ## 用量限制
 
-Sandbox 的限制会用 `SandboxLimitError` reject，它继承自 `void/limits` 的 `UsageLimit`。该错误带有 `resource: 'sandbox'`，`reason` 为 `concurrency` 或 `runtime_budget`。当错误未被捕获时，Void 的路由处理器与 Pages action 会自动发出结构化的 HTTP 429。
+Sandbox 的限制会用 `SandboxLimitError` reject，它继承自 `void/limits` 的 `UsageLimit`。该错误带有 `resource: 'sandbox'`，`reason` 为 `concurrency`、`runtime_budget` 或 `snapshots`。当错误未被捕获时，Void 的路由处理器与 Pages action 会自动发出结构化的 HTTP 429。
+
+在托管平台上，运行中的沙箱大约每 30 秒检查一次限额，因此触达限额可能需要这么久才会停止它。平台短暂中断不会导致沙箱停止。见[沙箱限额](/docs/platform/administration/plans)。
 
 用 `instanceof UsageLimit` 可以选择性地同时处理 AI 与 Sandbox 的限制，或者用 `instanceof SandboxLimitError` 只做 Sandbox 相关的处理：
 
@@ -90,15 +124,99 @@ export const POST = defineHandler(async (c) => {
 
 请保留好用户输入，以便重试。触达用量限制之后，`running()` 检查、停止进程与 `destroy()` 仍然可用。
 
+## 空闲停止
+
+沙箱空闲达到 `inactivityTimeoutMs` 后停止。只要应用还在等待它，它就处于使用中：
+
+- `run()`、文件操作或 `sandbox.fetch()` 等操作正在进行；
+- 应用在等待 `process.exitCode` 或 `process.output()`，或正在写入 `stdin`；
+- `sandbox.fetch()` 或 `readFile()` 返回的响应体仍在读取；
+- `sandbox.fetch()` 建立的 WebSocket 仍处于打开状态。
+
+仅输出不计入使用中，即使是应用读取的输出。流式输出一条长命令时，也要同时等待 `process.exitCode`，以保持沙箱运行。没有等待就丢弃进程，即结束这一次使用。上一次使用结束后，超时重新计时。
+
+原生与托管部署遵循同样的规则。Cloudflare 的[容器空闲超时](https://developers.cloudflare.com/durable-objects/api/container/)作为兜底，比 Void 的超时晚一分钟。
+
 ## 状态持久化
 
-在同一份部署内，`getSandbox(id)` 为该 ID 选中同一个 Durable Object。原生 Cloudflare 部署会跨 Worker 版本保留这个命名空间。托管平台的每次部署各有自己的命名空间；回滚到一份被保留的部署，会重新连上那份部署的命名空间。
+`getSandbox(id)` 在应用的每次部署中都为该 ID 选中同一个 Durable Object，因此重新部署后正在运行的沙箱仍然保留。当部署或回滚改变了沙箱镜像或实例规格，上线时会重启运行中的容器；可使用[快照](#快照)跨此过程保留文件。在托管平台上，改变了沙箱控制器的平台升级后的首次部署同样如此。这类部署会用自己的沙箱做预渲染，这些沙箱从空开始，在部署上线或失败后被删除。上线前失败或被取消的部署不会影响正在运行的沙箱。上线过程中失败的部署可能重启两次容器：先换成它的镜像，再换回。
 
-文件、运行中的进程与监听中的服务只在容器存活期间存在。容器可能因空闲、崩溃或重启而停止。需要长期保留的东西，请存进你的数据库、KV 或 R2。在 Void 平台上删除项目会同时删除它的 Durable Object 与容器。
+在托管平台上，每个项目有一个沙箱控制器，由第一次沙箱部署创建。平台升级后，下一次部署保留线上部署的沙箱及其 Durable Object 存储；如果升级改变了控制器，容器仍会重启。升级前的部署保留自己的沙箱直到被回收，因此回滚到某份旧部署会重新连上那些沙箱。
+
+文件、运行中的进程与监听中的服务只在容器存活期间存在。容器可能因空闲、崩溃或重启而停止。用[快照](#快照)保留准备好的文件系统，其余需要保留的内容存进数据库、KV 或 R2。在 Void 平台上删除项目会移除它的 Durable Object 与容器，平台的每小时清理还会删除它的快照。
+
+## 快照
+
+快照保存运行中沙箱的文件系统。同一应用、同一镜像的任意沙箱都可以从它启动，因此可以准备一次环境并反复复用：
+
+```ts
+import { defineHandler } from 'void';
+import { getSandbox } from 'void/sandbox';
+
+// Prepare a template once and save it.
+export const POST = defineHandler(async (c) => {
+  const template = await getSandbox('template');
+  await template.run(['git', 'clone', 'https://github.com/example/app', '/workspace/app']);
+  await template.run(['npm', 'ci'], { cwd: '/workspace/app' });
+  const snapshot = await template.snapshot({ name: 'app-deps' });
+  // { id: '…', size: 412000000, name: 'app-deps' }
+  return c.json(snapshot);
+});
+
+// Start each user's Sandbox from it, with dependencies already installed.
+export const PUT = defineHandler(async (c) => {
+  const { snapshotId, user } = await c.req.json<{ snapshotId: string; user: string }>();
+  const sandbox = await getSandbox(`user-${user}`, { snapshot: snapshotId });
+  const result = await sandbox.run(['npm', 'test'], { cwd: '/workspace/app' });
+  return c.json({ exitCode: result.exitCode });
+});
+```
+
+快照只保存文件，不保存内存或运行中的进程。恢复后的容器会重新运行入口点，因此恢复后要重新启动服务。`snapshot` 选项在该沙箱容器每次启动时生效；已经在运行的容器不会被替换。如果快照无法恢复（例如已被删除、过期或来自另一个镜像），操作会以 `SandboxUnavailableError` reject，而不是启动一个空沙箱。
+
+要让沙箱文件跨空闲停止保留，传入 `snapshotOnIdle: true`。该选项尚在试验阶段：大快照耗时多久、是否总能在沙箱停止前完成，尚未在 Cloudflare 上实测。沙箱在因空闲停止前立即拍快照，下次启动时恢复。它只保留一个这样的快照，每次空闲停止时替换。崩溃与用量限制不会拍快照。`destroy()` 会丢弃它，下次启动便不再包含。若同时传了 `snapshot` 选项，该快照作为首次启动的种子；此后由它派生的空闲快照优先。只有在 `snapshot` 选项仍是其派生来源时，启动才会恢复空闲快照。传入不同的 `snapshot` 或不传，下次启动就改用该选项或镜像，即使改动时容器仍在运行。空闲快照会保留到下一次空闲停止替换它，因此在此之前重新传入原来的 `snapshot` 即可恢复它。如果空闲快照无法恢复（例如部署了新镜像之后），沙箱会像没有 `snapshotOnIdle` 时那样启动：从镜像或 `snapshot` 选项启动；后者若也无法恢复，会以 `SandboxUnavailableError` reject，因为旧镜像的快照同样不行。关闭 `snapshotOnIdle` 会保留最后一个空闲快照直到 `destroy()`，重新开启后恢复它。
+
+快照属于它被拍摄时所用的镜像。更换镜像（包括平台镜像更新）后需要重新拍摄快照。快照在拍摄或上次恢复后 30 天过期，单个最大 20 GB。不再需要的快照可用 `deleteSandboxSnapshot(id)` 删除：
+
+```ts
+import { deleteSandboxSnapshot } from 'void/sandbox';
+
+await deleteSandboxSnapshot(snapshotId);
+```
+
+在托管平台上，快照归项目所有，平台会逐一检查：
+
+- 项目默认保留 10 个快照、共 20 GB。再拍一个会以 reason 为 `snapshots` 的 `SandboxLimitError` reject。见[沙箱限额](/docs/platform/administration/plans)。
+- 空闲快照计入两项限额，每个沙箱一个。被空闲停止替换的旧快照不计入，平台会删除它。新快照放不下时，沙箱保留旧快照。
+- 沙箱只能从自己项目的同镜像快照启动。其他快照会被平台以 `SandboxUnavailableError` reject。
+- 快照需要升级后的平台与一次新部署。在此之前，快照调用与选项都会以 `SandboxUnavailableError` reject。
+
+在原生 Cloudflare 部署上，Worker 没有 API 令牌，因此 `deleteSandboxSnapshot()` 会抛出 `SandboxUnavailableError`。改用 `cf containers snapshots delete <id>`，或让快照自然过期。同样原因，被替换或销毁的空闲快照会一直留在你的账户里直到过期。
+
+## 原生与托管部署
+
+运行时 API、空闲停止、状态、WebSocket 与快照在两者上行为一致。差异如下：
+
+|                         | 原生 Cloudflare                             | 托管平台                                           |
+| ----------------------- | ------------------------------------------- | -------------------------------------------------- |
+| 默认镜像                | Debian Trixie 上的 Node.js 26               | Debian Trixie 上的 Node.js 24，Cloudflare 托管镜像 |
+| 自定义镜像              | 部署时由你的 Dockerfile 构建                | 平台 registry 中按 digest 固定的 `platformImage`   |
+| `c.env.SANDBOX`         | 可用                                        | 使用 `getSandbox()`                                |
+| 用量限额                | 你的 Cloudflare 账户限额                    | 平台套餐限额，约每 30 秒检查一次                   |
+| `deleteSandboxSnapshot` | 抛错；使用 `cf containers snapshots delete` | 删除快照                                           |
+| 新功能                  | 更新 `void` 后重新部署                      | 先升级平台，再重新部署                             |
+
+## 性能
+
+- **复用沙箱。** 冷启动要付出容器启动成本，在托管平台上还有一次准入检查；之后在运行中的沙箱上操作可跳过这两项。按用户或线程保留一个沙箱，而不是每个请求创建一个。
+- **准备一次，拍快照，再恢复。** 从快照启动比每次启动后安装依赖更快。
+- **长流使用 WebSocket。** 一条 `sandbox.fetch()` WebSocket 即可承载控制通道或隧道流量，无需每条消息一次请求。
+- **批量 WebSocket 流量要加流控。** 沙箱的 Durable Object 会中继每条 WebSocket 以跟踪使用情况，无法暂停发送方。如果一侧落后超过 16 MiB，两侧会以代码 `1013`（稍后重试）关闭。接收方应对分块确认，确认后再发送下一块。
+- **重负载中继集中到少量沙箱。** 应用的多个沙箱可能共享同一个 Worker isolate 及其 128 MB 内存。多个沙箱同时全速中继可能耗尽内存，导致 isolate 重启并断开连接。
 
 ## 配置
 
-默认环境提供 Debian Trixie 上的 Node.js 26。托管平台部署使用 Cloudflare 的托管 Node.js 镜像。
+默认环境提供 Debian Trixie 上的 Node.js 26。托管平台部署使用 Cloudflare 托管的 `cloudflare/debian-trixie` 镜像，提供 Node.js 24。
 
 需要自定义镜像或容器规格时，请在 `void.config.ts` 中配置：
 

@@ -21,6 +21,7 @@ Void 应用用基于文件的约定定义路由、页面、中间件等。所有
 ├── public/              静态资源（原样提供服务）
 ├── .void/               自动生成（已 gitignore）
 ├── vite.config.ts       包含 voidPlugin() 的 Vite 配置
+├── worker.exports.ts    具名 Worker 导出
 ├── void.config.ts       Void 项目配置（可选）
 ├── .env                 本地环境值
 ├── env.ts               环境变量 schema
@@ -80,14 +81,14 @@ Void 应用用基于文件的约定定义路由、页面、中间件等。所有
 
 ## `middleware/`
 
-在每个请求上都运行的全局中间件。数字前缀决定执行顺序。
+全局中间件默认作用于所有路径。可以导出 [`paths`](/docs/reference/api/types) 把某个文件限定到特定路径。数字前缀决定执行顺序。
 
 ```text title="middleware/"
 ├── 01.logger.ts    最先执行
 └── 02.auth.ts      其次执行
 ```
 
-每个文件默认导出一个 `defineMiddleware()` 处理器。用中间件设置所有路由都能取到的共享上下文（认证、日志、限流）。
+每个文件默认导出一个 `defineMiddleware()` 处理器。用中间件设置它所作用的路由都能取到的共享上下文（认证、日志、限流）。
 
 ## `db/`
 
@@ -147,6 +148,6 @@ D1、PostgreSQL 或 MySQL 的 [Drizzle schema](/docs/database) 与 SQL 迁移。
 | `void.config.ts` | 可选的 Void 配置，用于[路由](/docs/config)、[推断](/docs/config)与 [worker 设置](/docs/config)                             |
 | `tsconfig.json`  | TypeScript 配置。继承 `.void/tsconfig.json` 以获得自动生成的类型；已有配置使用了 `extends` 时运行 `void init --tsconfig`。 |
 | `.env`           | 仅本地开发用的值（已 gitignore；永不部署）                                                                                 |
-| `env.ts`         | 提交进仓库的环境变量名、类型、默认值与必填性                                                                               |
+| `env.ts`         | 提交进项目的环境变量名、类型、默认值与必填性                                                                               |
 
 本地值、生产 secret 与客户端构建时的行为见[环境变量](/docs/env-vars)。

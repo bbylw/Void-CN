@@ -3,8 +3,6 @@ title: 特性开关
 description: 用 void/flags 定义带类型的开关，按用户或地区逐步放量，并在不重新部署的情况下修改线上默认值。
 ---
 
-import Callout from '@/components/docs/Callout.astro';
-
 假设你要上线新的结算流程。你希望一半的已登录顾客先试用，而且每位顾客再次回来时看到的还是同一个版本。
 
 给新结算流程定义一个开关，回退值为 `false`。在你为顾客打开开关之前，他们看到的仍是现有的结算流程。
@@ -19,7 +17,9 @@ export const flags = defineFlags({ 'new-checkout': false });
 
 ```ts title="pages/checkout.server.ts"
 import { defineHandler } from 'void';
+
 import { requireAuth } from 'void/auth';
+
 import { flags } from '../src/flags.ts';
 
 export const loader = defineHandler(async (c) => {
@@ -60,7 +60,9 @@ const { columns, showImages } = await flags.getValue('layout', { targetingKey: s
 
 ## 放量上线
 
-在启用了特性开关的 Void 平台上，部署 Worker 会为你的项目创建特性开关。然后在同一个目录中运行 `void flags set`，用现有的结算流程作为线上默认值创建这个开关。
+你的 Void 平台必须支持特性开关。用 `void platform install` 创建的平台默认关闭开关。在不支持开关的平台上，导入 `void/flags` 会让源码部署在构建之前停下。如果整个站点都已预渲染，仍可以在本地构建，再用 `void deploy --platform void --dir dist/client` 发布静态产物。
+
+在启用了开关的平台上，部署即可为你的项目配置开关。然后用现有的结算流程作为线上默认值创建 `new-checkout`。
 
 ```sh
 void deploy
@@ -88,7 +90,13 @@ void flags set layout '{"columns":3,"showImages":false}'
 
 `dark` 这样的纯文本会设为字符串。看起来像 JSON 值的文本要带上双引号，例如 `void flags set release-label '"42"'`。
 
-取值已存在时，Void 会选中那个变体。给已有开关添加新取值，需要在 Flagship 中做一次完整更新。添加变体时，避免同时在控制台或另一个部署任务中编辑同一个开关。
+开关已有该取值时，Void 会选中那个变体。要尝试开关尚不存在的取值（例如四列布局），请在 Flagship 控制台添加变体，或传入 `--replace-definition`。
+
+```sh
+void flags set layout '{"columns":4,"showImages":false}' --replace-definition
+```
+
+该选项在添加变体时会替换整个开关，因此同时在控制台或另一个部署任务中做出的编辑可能会丢失。[`void flags set`](/docs/reference/cli/flags)
 
 ## 在本地试用
 
@@ -101,8 +109,6 @@ VOID_REMOTE=1 vite dev
 ```
 
 也可以在 `void.config.ts` 中设置 `remote: true`。Void 会优先使用原生的 `FLAGS` 绑定；没有时询问已关联的平台，平台不支持特性开关时使用回退值。参见[远程开发](/docs/remote-dev)。
-
-如果你部署到没有特性开关的 Void 平台，而应用导入了 `void/flags`，源码部署会在构建之前停下。对于完全预渲染的站点，可以在本地构建，再用 `void deploy --platform void --dir dist/client` 发布静态产物。
 
 ## 直连部署到 Cloudflare
 

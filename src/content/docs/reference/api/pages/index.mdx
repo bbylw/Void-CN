@@ -14,13 +14,43 @@ description: React、Vue、Svelte 与 Solid 页面的 Vite 插件与客户端运
 import type { ErrorPageProps, PageError } from 'void/pages';
 ```
 
-`PageError` 有一个数字型的 `status` 和一个字符串型的 `message`。`ErrorPageProps` 的内容是 `{ error: PageError }`。
+`ErrorPageProps` 的内容是 `{ error: PageError }`：
+
+```ts
+type PageError = Readonly<{
+  status: number;
+  /** 可安全展示。生产环境中的意外失败会显示 "Internal Server Error"。 */
+  message: string;
+  /** 本次失败的引用：Cloudflare 上请求的 `cf-ray`，或随机 id。 */
+  id: string;
+  origin: 'server' | 'browser';
+  /** 仅开发环境。 */
+  stack?: string;
+}>;
+```
+
+页面错误组件在浏览器中捕获的错误，会以相同的 id 作为 `pageErrorId` 传给 `reportError()`。参见[错误上报](/docs/pages-routing/errors)。
 
 ## 导航目标
 
 用 [`routeUrl()`](/docs/reference/api/types) 构建 URL，并把它传给 `Link` 的 `href`。四个适配器都使用 [`Href`](/docs/reference/api/types) 类型描述链接。
 
 router 的 `visit(destination, options?)`、`prefetch(destination, options?)` 与 `flush(destination, method?)` 接收 [`RouteUrlInput`](/docs/reference/api/types)：字符串、`URL` 或带类型的目标对象。
+
+`visit()` 还接受一个查询更新函数，用于屏幕上的当前页面。`previous` 的类型是页面的 `PageQuery<P>`，返回的查询会对照 schema 输入进行校验：
+
+```ts
+await router.visit({
+  pathname: '/orders',
+  query: (previous) => ({ ...previous, status: 'open', page: 1 }),
+  queryDefaults: { page: 1 },
+});
+// /orders?status=open
+```
+
+查询更新函数只能作用于当前页面，且必须返回对象。指向其他页面或返回非对象时，会在导航开始前抛出 `TypeError`。`prefetch()` 与 `flush()` 仍接受查询对象。`queryDefaults` 适用于任意查询选项，包括 [`routeUrl()`](/docs/reference/api/types)。
+
+给 `visit()` 或 `refresh()` 传入 `{ confirmLeave: false }`，即可跳过 [`useConfirmLeave()`](/docs/pages-routing/actions-and-forms) 本会询问的离开确认。
 
 开启 [`routing.typedRoutes`](/docs/config) 后，`href` 与 router 传入的字符串必须匹配你的某条路由，或者是同页 URL、外部 URL。不开启时，两者接受任意字符串。
 
@@ -30,18 +60,18 @@ router 的 `visit(destination, options?)`、`prefetch(destination, options?)` �
 
 `useLinkStatus(href, options?)` 返回的 `current`、`active`、`pending` 与 `Link` 传给子元素的值相同。要跟踪某个特定链接，请传入它的 `href`、`method`、`data` 与 `activeMatch`。
 
-| 字段      | 何时为 true                                                                                                                                  |
-| --------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `current` | 按[活动链接规则](/docs/pages-routing)判断，该链接匹配当前页面。Void 会设置 `aria-current="page"`。                                             |
-| `active`  | 该链接是当前链接，或通过 `activeMatch="prefix"` 匹配某个父级分区。Void 会设置 `data-void-active`。                                             |
-| `pending` | 按[待处理链接规则](/docs/pages-routing)判断，正在导航到该目标。Void 会设置 `data-void-pending`。                                               |
+| 字段      | 何时为 true                                                                                        |
+| --------- | -------------------------------------------------------------------------------------------------- |
+| `current` | 按[活动链接规则](/docs/pages-routing)判断，该链接匹配当前页面。Void 会设置 `aria-current="page"`。 |
+| `active`  | 该链接是当前链接，或通过 `activeMatch="prefix"` 匹配某个父级分区。Void 会设置 `data-void-active`。 |
+| `pending` | 按[待处理链接规则](/docs/pages-routing)判断，正在导航到该目标。Void 会设置 `data-void-pending`。   |
 
-| 适配器 | 读取结果                                             | 响应式输入                        |
-| ------ | ---------------------------------------------------- | --------------------------------- |
-| React  | `status.active`                                      | 每次渲染时传入当前 props。        |
+| 适配器 | 读取结果                                                | 响应式输入                         |
+| ------ | ------------------------------------------------------- | ---------------------------------- |
+| React  | `status.active`                                         | 每次渲染时传入当前 props。         |
 | Vue    | script 中 `status.value.active`，模板中 `status.active` | 为会变化的输入传入 ref 或 getter。 |
-| Svelte | `status.active`（解构只会读取一次值）                | 为会变化的输入传入 getter。       |
-| Solid  | `status().active`                                    | 为会变化的输入传入 accessor。     |
+| Svelte | `status.active`（解构只会读取一次值）                   | 为会变化的输入传入 getter。        |
+| Solid  | `status().active`                                       | 为会变化的输入传入 accessor。      |
 
 要判断菜单中哪一节处于活动状态，可以用 `isLinkActive(router, href, options?)`：
 
@@ -70,21 +100,53 @@ const activeLabel = () =>
 type LinkPrefetchStrategy = 'hover' | 'click' | 'mount' | 'visible';
 ```
 
-| 取值                | 何时加载页面                                                    |
-| ------------------- | --------------------------------------------------------------- |
-| `'hover'` 或 `true` | 指针在链接上停留达到 `hoverDelay`、链接获得键盘焦点，或被触摸时 |
-| `'click'`           | 鼠标按下或手指按下时，就在点击之前                              |
-| `'mount'`           | 链接一渲染出来                                                  |
-| `'visible'`         | 链接进入视口并保持 300 ms 后。快速滚过的链接会被跳过            |
-| `false`             | 从不                                                            |
+| 取值                | 何时加载页面                                                        |
+| ------------------- | ------------------------------------------------------------------- |
+| `'hover'` 或 `true` | 指针在链接上停留达到 `hoverDelay`、被按下、获得键盘焦点，或被触摸时 |
+| `'click'`           | 鼠标按下或手指按下时，就在点击之前                                  |
+| `'mount'`           | 链接渲染时入队一次预取                                              |
+| `'visible'`         | 进入视口 300 ms 后入队预取；离开视口会取消已排队的可见性预取        |
+| `false`             | 从不                                                                |
 
-用数组组合多个策略，例如 `['visible', 'hover']`。最先触发的那个会加载页面；后续触发会直接复用。
+用数组组合多个策略，例如 `['visible', 'hover']`。指向同一目标的链接共享同一个已排队的预取。
 
-只有同源的 GET 链接才会被预取。当 Chromium 上报 data saver 或 2G 网络时，`Link` 会跳过预取。显式调用 `router.prefetch()` 仍会加载页面。
+Pages 同时最多执行两个自动页面预取。其中只有一个可以从 `'visible'` 或 `'mount'` 开始。`'hover'` 或 `'click'` 触发的预取优先于已排队的链接。点击链接会立即开始导航，并暂停新的自动预取，直到目标页面渲染完成。
 
-点击一个已预取的链接时，如果数据就绪就会复用。如果仍在加载，导航会另起一个请求，这样[延迟 props](/docs/pages-routing/loaders#deferred-props)可以流式返回而不拖慢页面。
+五秒后，Pages 不再等待自动预取，可以开始下一个。如果你对同一目标调用 `router.prefetch()`，共享请求可以超过该时限继续进行。
+
+只有指向页面的同源 GET 链接才会被预取，包括 [`routing.rewrites`](/docs/edge/rewrites) 路由到页面的 URL。当 Chromium 上报 data saver 或 2G 网络时，`Link` 会跳过预取。显式调用 `router.prefetch()` 仍会加载页面。
+
+预取会加载页面代码并运行 loader，除非 [`clientProps`](#客户端-props) 提供了 props。如果页面导出了[客户端 `prefetch`](/docs/pages-routing/loaders)，Void 会用匹配到的页面、params 与查询调用它。重写到同一目标时共享该入口。
+
+| 触发时机           | 客户端 `prefetch` 何时运行                                                                                |
+| ------------------ | --------------------------------------------------------------------------------------------------------- |
+| 另一次预取         | `cacheFor` 到期后，即使上一次调用仍在进行。被拒绝的调用可以立即重试。                                     |
+| 访问               | 访问开始时，除非近期的预取已覆盖它。`Link` 使用自己的 `cacheFor`。`'0s'` 时只有下一次访问可以使用该入口。 |
+| `router.refresh()` | 每次刷新时，与 loader 一起运行。                                                                          |
+| 表单 action        | action 会清除预取数据与客户端 prefetch 入口。下一次预取或访问可以重新开始。                               |
+
+页面 `prefetch` 使用 Void 在浏览器中的路由匹配，早于服务端运行中间件。如果中间件重定向或 rewrite 了请求，预取已经为浏览器匹配到的页面运行过了。
+
+对于 `Link` 不渲染的链接，例如 Markdown 内容中的锚点，在你自己的事件处理中调用 `router.prefetch(href)`。同样的缓存与 `cacheFor` 生效；其他来源的 URL 会被忽略：
+
+```ts
+import { useRouter } from '@void/react'; // 或 @void/vue、@void/svelte、@void/solid
+
+const router = useRouter();
+
+// 同源锚点的 pointerenter、focusin 或 pointerdown 时：
+function prefetchAnchor(anchor: HTMLAnchorElement) {
+  void router.prefetch(new URL(anchor.href));
+}
+```
+
+点击已预取的链接时，如果数据就绪就会复用。如果仍在加载，导航会另起一个请求，这样[延迟 props](/docs/pages-routing/loaders#deferred-props)可以流式返回而不拖慢页面。调用了 [`c.isPrefetch()`](/docs/reference/api/types) 的 loader 会退出：其导航会重新运行 loader。
 
 `cacheFor` 以毫秒设置，或用 `'5m'` 这样的时长字符串。想先展示缓存数据、同时在后台刷新，可以用 `['30s', '5m']` 这样的成对值：页面在 30 秒内保持新鲜，最多可复用 5 分钟。
+
+`cacheFor="0s"` 时，下一次访问消耗这次预取。如果没有人点击链接，Void 会在应用的 `prefetch.cacheFor` 到期后丢弃 loader 数据与客户端 prefetch。成对取值时，Void 使用第二个时长。如果应用也设置了 `'0s'`，Void 对未使用入口使用内置的 30 秒默认值。
+
+预取的页面数据保留在标签页内存中直到重新加载。保留时长只由 `cacheFor` 决定，不受响应发出的 `Cache-Control` 影响，因此已登录用户的页面也会被复用。错误响应不会保留。任何非 GET 导航都会清除缓存；使用 Void [auth 客户端](/docs/auth) 登录或退出也会清除。
 
 每个适配器插件的 `prefetch` 选项设置全局默认值：
 
@@ -93,40 +155,204 @@ type LinkPrefetchStrategy = 'hover' | 'click' | 'mount' | 'visible';
 | `defaultStrategy` | `false` | 所有未自行设置 `prefetch` 的 `Link` 的默认值。`Link` 自己的 `prefetch` 会覆盖它，`prefetch={false}` 则关闭它。`method` 非 GET 或带 `reloadDocument` 的链接不使用它。 |
 | `hoverDelay`      | `75`    | 触发 `'hover'` 预取前，指针需在链接上停留的毫秒数。                                                                                                                  |
 | `cacheFor`        | `'30s'` | 所有未自行设置 `cacheFor` 的 `Link` 的默认值。                                                                                                                       |
+| `context`         | 无      | 浏览器模块的路径，其默认导出返回每个页面客户端 `prefetch` 的 `context`。参见 [Prefetch 上下文](#prefetch-上下文)。                                                   |
+
+### 判断预取状态
+
+`router.isPrefetched(href)` 判断目标的客户端 `prefetch` 是否已开始，且其入口仍在 `cacheFor` 之内。进行中的调用也算。访问或刷新也可以启动该调用。拒绝、过期、action，或访问消耗了 `'0s'` 入口，都会清除它。
+
+服务端渲染期间、其他来源下，以及浏览器尚未加载页面代码并调用其 `prefetch` 之前，结果为 `false`。如果中间件在首次加载或访问时提供了不同的页面或 params，该目标的结果保持 `false`，直到后续访问渲染出浏览器匹配到的页面。
+
+数据集成可以用它选择缓存策略。页面 `prefetch` 已经发起请求时，从缓存读取；否则展示缓存数据并重新获取：
+
+```ts
+import { useRouter } from '@void/react'; // 或 @void/vue、@void/svelte、@void/solid
+
+export function usePageCachePolicy() {
+  const router = useRouter();
+  return router.isPrefetched(router.url.href) ? 'cache-first' : 'stale-while-revalidate';
+}
+```
+
+### 保持预取数据存活
+
+从页面的 `prefetch` 函数返回 Promise，Pages 才能跟踪这项工作直到完成或超时。如果 Pages 可以安全取消请求，把提供的 `signal` 传给 `fetch`。
+
+页面的 `prefetch` 接收一个 `signal`。用它释放为后续访问持有的资源。例如，如果你的缓存返回一个释放函数，可以用 `signal.addEventListener('abort', release, { once: true })` 注册它。
+
+页面也可以从 `router.prefetchSignal` 读取同一个 signal，即使 context 仍在加载。完整加载时、以及服务端渲染了不同目标时，它不存在。未使用的预取会随其新鲜窗口过期；一次性预取则随应用的过期窗口过期。使用两者之一的访问可以让它存活到页面离开。清除、替换或拒绝入口也会 abort 该 signal。不要把它传给另一个读取者仍需要的 fetch。
+
+### Prefetch 上下文
+
+页面的客户端 `prefetch` 接收 `{ params, query, url, context, signal }`。要在 `context` 中传递应用级别的值（例如你的数据客户端），把 `prefetch.context` 设为相对于项目根目录的模块路径：
+
+```ts
+// vite.config.ts
+import { voidReact } from '@void/react/plugin'; // 或 voidVue、voidSvelte、voidSolid，来自各自的 /plugin 入口
+import { defineConfig } from 'vite';
+import { voidPlugin } from 'void';
+
+export default defineConfig({
+  plugins: [voidPlugin(), voidReact({ prefetch: { context: './src/prefetch-context.ts' } })],
+});
+```
+
+该模块的默认导出是一个返回 context 的函数。扩充 `PagePrefetchContext` 为它标注类型：
+
+```ts
+// src/prefetch-context.ts
+import { queryClient } from './queries';
+
+declare module 'void/routes' {
+  interface PagePrefetchContext {
+    queryClient: typeof queryClient;
+  }
+}
+
+export default function prefetchContext() {
+  return { queryClient };
+}
+```
+
+工厂接收 `{ prefetchScope }`，即路由器的稳定标识。集成可以把它作为 WeakMap 键，查找用 `router.prefetchScope` 注册的客户端。每个浏览器路由器有独立的 scope。
+
+浏览器在页面 `prefetch` 第一次运行时加载模块并调用函数。之后每次调用收到同一个值。函数可以是异步的；Void 只等待它一次。如果加载模块或调用函数失败，该 `prefetch` 调用失败，下一次会重试。没有 context 模块时，`context` 是空对象。
+
+数据集成可以在你的应用零配置下提供客户端。它的 Vite 插件把 `api.voidPrefetchContext` 设为同一种形式的 context 模块说明符：
+
+```ts
+// 集成包内部
+import type { Plugin } from 'vite';
+
+export function myDataPlugin(): Plugin {
+  return { name: 'my-data', api: { voidPrefetchContext: 'my-data/prefetch-context' } };
+}
+```
+
+Void 把所有 context 合并为一个对象：按 Vite 插件的顺序排列集成，然后是你的 `prefetch.context`，因此键重复时你的值胜出。每个模块只加载一次，即使多个插件都指定了它。
+
+## 客户端 props
+
+页面组件可以导出 `clientProps`，在不运行 loader 的情况下渲染客户端导航。模式与页面必须处理的内容见[不运行 loader 的渲染](/docs/pages-routing/loaders)。
+
+```ts
+import type { PageClientProps } from 'void/routes';
+
+export const clientProps: PageClientProps<'/people/[username]'> = ({ params, query, url }) => ({
+  username: params.username,
+  tab: typeof query.tab === 'string' ? query.tab : 'posts',
+  profile: undefined,
+});
+```
+
+| 参数     | 取值                                                                                |
+| -------- | ----------------------------------------------------------------------------------- |
+| `params` | 浏览器路由匹配得到的页面 params，已应用 [`routing.rewrites`](/docs/edge/rewrites)。 |
+| `query`  | URL 的原始查询值。重复键变为数组。                                                  |
+| `url`    | 目标 URL，重写之前，不含 hash。                                                     |
+
+`PageClientProps<P>` 为模式标注 `params` 类型，并要求返回值匹配页面 loader 的 props。延迟 props 必须是其值的 Promise，例如 `Promise.resolve(cached)`。没有模式时，`params` 为 `Record<string, string>`，接受任意对象。
+
+返回 `undefined` 即对该导航运行 loader。`clientProps` 必须同步返回。它在页面的每次预取以及访问时都会运行，因此不要在其中发起请求：从页面 [`prefetch`](/docs/pages-routing/loaders) 预热的客户端缓存返回延迟 props 的 Promise。Void 在调用 `prefetch` 之后调用 `clientProps`，不等待 `prefetch` 落定，也不等待仍在加载的预取上下文。如果它抛出，访问失败；存在时渲染最近的[错误组件](#错误组件)。
+
+当页面导出 `clientProps` 并设置了 `exposeQuery` 时，生成的 `PageQuery` 类型同时包含 loader 校验后的输出与原始 URL 查询。跳过 loader 的导航接收字符串或字符串数组，并省略 schema 的默认值。
+
+浏览器的路由匹配是最终结果。匹配到页面的 URL 即使服务端会以服务端路由、公开文件或中间件 rewrite 应答，也会从 `clientProps` 渲染；因此对于页面不服务的 URL 要返回 `undefined`。
+
+Void 在扫描 `pages/` 时读取该导出，因此在页面文件中声明：`export const`、`export function` 与 `export { clientProps }` 可用，`export *` 不可用。岛屿页面与 Markdown 页面不能使用它。
+
+| 导航                                                                | 有 `clientProps` 时                                                                            |
+| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| 浏览器匹配到的 URL：Link、`router.visit()`、前进与后退              | 从 `clientProps` 渲染，不发请求                                                                |
+| `Link` 预取或 `router.prefetch()`                                   | 加载代码，调用 `prefetch` 与 `clientProps`；仅当 `clientProps` 返回 `undefined` 时获取页面数据 |
+| `router.refresh()`                                                  | 运行 loader，并再次调用 `prefetch`                                                             |
+| 完整页面加载、表单 action                                           | 运行 loader                                                                                    |
+| 浏览器中匹配不到任何页面的 URL，例如仅由中间件 rewrite 到页面的 URL | 运行 loader                                                                                    |
+
+## 当前页面
+
+`useRouter().page` 是路由器为当前 URL 匹配到的页面，已应用 [`routing.rewrites`](/docs/edge/rewrites)。访问加载期间，`useNavigation().page` 是目标页面。对于链接、`router.visit()`、前进与后退，它在访问开始时、页面数据到达之前就已设置。
+
+```ts
+import { useNavigation, useRouter } from '@void/react'; // 或 @void/vue、@void/svelte、@void/solid
+
+// 在组件中：
+const router = useRouter();
+const navigation = useNavigation();
+
+// 在 /~jdoe 上，且 rewrite 到 /people/:username：
+// router.page → { pattern: '/people/[username]', params: { username: 'jdoe' }, id: 'people/[username]' }
+const inTools = () => router.page?.id.startsWith('(tools)/') ?? false;
+const openingProfile = () => navigation.page?.pattern === '/people/[username]';
+```
+
+| 字段      | 取值                                                                         |
+| --------- | ---------------------------------------------------------------------------- |
+| `pattern` | 路由模式，例如 `/people/[username]`。路由组如 `(tools)` 不属于它。           |
+| `params`  | 从 URL 解码的 params。catch-all 参数持有路径剩余部分，例如 `'guide/intro'`。 |
+| `id`      | `pages/` 下的页面文件（不含扩展名），例如 `(tools)/convert/[tool]`。         |
+
+两者跟随 URL 的路由匹配，而不是实际渲染的内容。只有没有页面匹配 URL 时才为 `null`。当匹配页面的 loader 返回 404 或抛出异常时，它们保持该页面，由 [`_not-found` 或 `_error`](/docs/pages-routing/errors) 渲染，因此布局仍能知道所属分区。`navigation.page` 空闲时为 `null`。服务端渲染期间也会设置它们，使首次渲染与浏览器一致。它们使用与 [`matchPage()`](#匹配-url-到页面) 相同的规则。仅通过中间件 rewrite 或 fallback 到达的页面为 `null`，因为只有服务端能看到这些。使用[生成的路由类型](/docs/reference/api/types)时，检查 `pattern` 可以收窄 `params`。
+
+在渲染期间读取它们，即可跟随导航更新。
+
+## 匹配 URL 到页面
+
+`matchPage(href, options?)` 返回某个 URL 将渲染的页面，不加载它。它应用 [`routing.rewrites`](/docs/edge/rewrites)，并按路由器相同的方式匹配页面：
+
+```ts
+import { matchPage } from '@void/react'; // 或 @void/vue、@void/svelte、@void/solid。服务端上从 'void' 导入。
+
+matchPage('/~jdoe?tab=posts');
+// { pattern: '/people/[username]', params: { username: 'jdoe' } }
+
+matchPage('https://example.com/~jdoe', { origins: ['https://example.com'] });
+// { pattern: '/people/[username]', params: { username: 'jdoe' } }
+```
+
+`href` 可以是绝对 URL、带查询与 hash 的路径，或纯路径名。结果包含页面的 `pattern` 与解码后的 `params`。catch-all 参数如 `[...path]` 持有路径剩余部分，例如 `'guide/intro'`。使用[生成的路由类型](/docs/reference/api/types)时，检查 `pattern` 可以收窄 `params`。
+
+没有页面服务该 URL 时 `matchPage()` 返回 `null`：API 路由、[重定向](/docs/edge/redirects)、未匹配的路径，或其他来源的绝对 URL。浏览器中路径相对当前页面解析。在 `origins` 中列出服务你的应用的来源，即可匹配来自它们的绝对 URL，例如粘贴到预览部署中的生产 URL。服务端不知道自己的来源，因此那里只匹配路径与列出的来源。主机范围的 rewrite 应用到绝对 URL 的主机上。
+
+在组件、loader 或处理器中调用，不要在模块加载期间调用。[岛屿页面](/docs/pages-routing/islands)不加载客户端路由器，因此在岛屿组件中 `matchPage()` 在服务端渲染时可用，水合后会抛出异常。中间件 rewrite 与 `routing.fallbacks` 依赖请求，因此 `matchPage()` 不应用它们。
 
 ## 共享运行时 API
 
 从你所用框架的适配器（`@void/react`、`@void/vue`、`@void/svelte` 或 `@void/solid`）导入这些助手。
 
-| 导出                               | 用法                                                                                                                                                                                                                                                                                        |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Link`                             | GET 时渲染锚点，变更请求时渲染按钮。接受 `href`、`method`、`data`、`prefetch`、`cacheFor`、`preserveScroll`、`preserveState`、`replace`、`reloadDocument`、`viewTransition`、`activeMatch` 与 `onNavigate`。子元素可以读取[链接状态](#链接状态)。                                          |
-| `useRouter()`                      | 读取 `url`、`path`、`query` 与 `params`。用 `visit` 或 `refresh` 导航，并用 `prefetch`、`flush`、`flushAll` 管理已预取的页面。                                                                                                                                                              |
-| `useParams()`                      | 读取当前页面的路由参数。传入页面的模式即可获得类型，例如 `useParams<'/users/[id]'>()`。                                                                                                                                                                                                      |
-| `usePageQuery()`                   | 读取当前页面的查询参数。传入页面的模式即可为结果获得类型，例如 `usePageQuery<'/users'>()`。见[类型化页面查询](/docs/type-safety#页面查询)。                                                                                                                                                  |
-| `useLinkStatus(href, options?)`    | 读取某个目标的[链接状态](#链接状态)：`current`、`active` 与 `pending`。接受 `method`、`data` 与 `activeMatch`。                                                                                                                                                                              |
-| `isLinkActive`、`isLinkPending`    | 普通函数，按同一套规则匹配一组[目标](#链接状态)。                                                                                                                                                                                                                                            |
-| `useNavigation()`                  | 读取 `{ state, location, method }`。`state` 是 `idle`、`loading` 或 `submitting`，`location` 是待处理的目标。                                                                                                                                                                                |
-| `useShared()`                      | 读取中间件、loader 或 action 设置的[共享数据](/docs/pages-routing/layouts#共享数据)。                                                                                                                                                                                                         |
-| `useForm(url, defaults, options?)` | 管理绑定到页面 action 的[表单](#form)。用 `post`、`put`、`patch` 或 `delete` 提交。                                                                                                                                                                                                          |
-| `useIslandForm(defaults)`          | 管理[岛屿](/docs/pages-routing/islands#表单)中的表单。给每个提交方法传入 action URL。开启[类型化路由](/docs/config)时，URL 必须是 [`RouteUrl`](/docs/reference/api/types)。                                                                                                                   |
-| `action(url, options?)`            | 运行页面 action 并等待其 [`ActionResult`](/docs/pages-routing/actions-and-forms#action-辅助函数)。接受 `data`、`params`、`preserveScroll` 与 `method`（默认 `POST`，也可以是 `PUT`、`PATCH` 或 `DELETE`）。                                                                                  |
-| `isVoidActionError(error)`         | 把抛出的 action 错误收窄为 `VoidActionError`。                                                                                                                                                                                                                                               |
-| `isCallSiteActionError(error)`     | 识别 `409` 或 `422` 这类预期内的 action 错误。                                                                                                                                                                                                                                               |
-| `getValidationErrors(body)`        | 从 `error.body` 读取字段错误；没有时返回 `null`。                                                                                                                                                                                                                                            |
+| 导出                               | 用法                                                                                                                                                                                                                                                                     |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Link`                             | GET 时渲染锚点，变更请求时渲染按钮。接受 `href`、`method`、`data`、`prefetch`、`cacheFor`、`preserveScroll`、[`preserveState`](/docs/pages-routing)、`replace`、`reloadDocument`、`viewTransition`、`activeMatch` 与 `onNavigate`。子元素可以读取[链接状态](#链接状态)。 |
+| `useRouter()`                      | 读取 `url`、`path`、`query`、`params` 与匹配到的 [`page`](#当前页面)。用 `visit` 或 `refresh` 导航，并用 `prefetch`、`flush`、`flushAll` 与 `isPrefetched` 管理[已预取的页面](#预取)。                                                                                   |
+| `useParams()`                      | 读取当前页面的路由参数。传入页面的模式即可获得类型，例如 `useParams<'/users/[id]'>()`。                                                                                                                                                                                  |
+| `usePageQuery()`                   | 读取当前页面的查询参数。传入页面的模式即可为结果获得类型，例如 `usePageQuery<'/users'>()`。见[类型化页面查询](/docs/type-safety#页面查询)。                                                                                                                              |
+| `useLinkStatus(href, options?)`    | 读取某个目标的[链接状态](#链接状态)：`current`、`active` 与 `pending`。接受 `method`、`data` 与 `activeMatch`。                                                                                                                                                          |
+| `isLinkActive`、`isLinkPending`    | 普通函数，按同一套规则匹配一组[目标](#链接状态)。                                                                                                                                                                                                                        |
+| `matchPage(href, options?)`        | 查找某个 URL 将渲染的[页面](#匹配-url-到页面)，给出其模式与 params，不加载它。                                                                                                                                                                                           |
+| `useNavigation()`                  | 读取 `{ state, location, method, page }`。`state` 是 `idle`、`loading` 或 `submitting`；`location` 与 [`page`](#当前页面) 是待处理目标的。                                                                                                                               |
+| `useShared()`                      | 读取中间件、loader 或 action 设置的[共享数据](/docs/pages-routing/layouts#共享数据)。                                                                                                                                                                                    |
+| `useHead(head)`                    | 组件挂载期间在浏览器中为页面 head 添加标题、meta 标签或链接。参见[从组件设置 head](/docs/pages-routing/head)。                                                                                                                                                           |
+| `useNonce()`                       | 返回请求的 CSP nonce；页面没有时返回 `undefined`，用于组件渲染的内联 `<style>` 或 `<script>`。参见[组件中的内联标签](/docs/pages-routing/content-security-policy)。                                                                                                      |
+| `useForm(url, defaults, options?)` | 管理绑定到页面 action 的[表单](#form)。用 `post`、`put`、`patch` 或 `delete` 提交。                                                                                                                                                                                      |
+| `useConfirmLeave(hasChanges)`      | 页面有未保存的更改、即将被替换时先询问。返回 `{ asking, leave, stay }`。React 传入值，其他适配器传入函数。参见[离开前询问](/docs/pages-routing/actions-and-forms)。                                                                                                      |
+| `useIslandForm(defaults)`          | 管理[岛屿](/docs/pages-routing/islands#表单)中的表单。给每个提交方法传入 action URL。开启[类型化路由](/docs/config)时，URL 必须是 [`RouteUrl`](/docs/reference/api/types)。                                                                                              |
+| `action(url, options?)`            | 运行页面 action 并等待其 [`ActionResult`](/docs/pages-routing/actions-and-forms#action-辅助函数)。接受 `data`、`params`、`preserveScroll` 与 `method`（默认 `POST`，也可以是 `PUT`、`PATCH` 或 `DELETE`）。                                                              |
+| `isVoidActionError(error)`         | 把抛出的 action 错误收窄为 `VoidActionError`。                                                                                                                                                                                                                           |
+| `isCallSiteActionError(error)`     | 识别 `409` 或 `422` 这类预期内的 action 错误。                                                                                                                                                                                                                           |
+| `getValidationErrors(body)`        | 从 `error.body` 读取字段错误；没有时返回 `null`。                                                                                                                                                                                                                        |
 
 在 GET 链接上，`data` 会给渲染出的 `href` 增加查询参数。基础值变成字符串，数组变成重复的键。Void 会跳过 `null` 与 `undefined`，并拒绝嵌套对象。只有 GET 链接接受 `prefetch` 与 `reloadDocument`。用 [`data-void-active`](/docs/pages-routing#当前页链接标记) 或 `aria-current="page"` 为当前链接设置样式，用 [`data-void-pending`](/docs/pages-routing#待处理链接) 为待处理目标设置样式。
 
-`useForm()` 暴露 `data`、`pending`、`errors`、`error`、`hasChanges`、`wasSuccessful` 与 `recentlySuccessful`。用 `reset`、`setError`、`clearErrors` 与 `clearError` 更新表单。React 与 Solid 还提供 `setData`。Vue 与 Svelte 的岛屿表单还提供 `submit(url, method)`。
+`useForm()` 暴露 `data`、`pending`、`errors`、`error`、`hasChanges`、`wasSuccessful`、`recentlySuccessful` 与 `result`。用 `reset`、`setError`、`clearErrors` 与 `clearError` 更新表单。React 与 Solid 还提供 `setData`。Vue 与 Svelte 的岛屿表单还提供 `submit(url, method)`。
 
 ## 共享插件选项
 
-| 选项                                                                            | 控制内容                                                              |
-| ------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| [`prefetch`](#预取)                                                             | 在访客点击链接之前何时加载页面。                                      |
-| [`viewTransitions`](/docs/pages-routing/view-transitions)                       | 页面之间的动画。                                                      |
-| [`scrollRestoration`](/docs/pages-routing#滚动位置恢复)                          | 在后退、前进与重新加载时恢复保存的位置。默认 `true`。                 |
-| [`deployRecovery`](/docs/pages-routing#部署之后)                                 | 部署后旧页面无法再加载时重新加载。默认 `true`。                       |
+| 选项                                                      | 控制内容                                              |
+| --------------------------------------------------------- | ----------------------------------------------------- |
+| [`prefetch`](#预取)                                       | 在访客点击链接之前何时加载页面。                      |
+| [`viewTransitions`](/docs/pages-routing/view-transitions) | 页面之间的动画。                                      |
+| [`scrollRestoration`](/docs/pages-routing#滚动位置恢复)   | 在后退、前进与重新加载时恢复保存的位置。默认 `true`。 |
+| [`deployRecovery`](/docs/pages-routing#部署之后)          | 部署后旧页面无法再加载时重新加载。默认 `true`。       |
 
 ## `@void/vue`
 
@@ -187,8 +413,6 @@ Void 会在服务端为每个渲染 Vue 应用的请求调用 `setup(app)`，并
 
 从 `@void/vue` 导入[共享运行时 API](#共享运行时-api)。
 
-Vue 在 GET 导航时会重新挂载页面，让 `useForm()` 取到目标记录的 URL 与默认值；布局保持存活。变更请求与 `router.refresh()` 默认保留页面状态。在同一条记录内导航时，显式设置 `preserveState` 可以覆盖默认行为。
-
 ## `@void/react`
 
 ### `voidReact(options?)`
@@ -203,7 +427,13 @@ export default defineConfig({
 });
 ```
 
-`VoidReactOptions` 接受[共享插件选项](#共享插件选项)，以及透传给内置 `@vitejs/plugin-react` 的 `react`。
+`VoidReactOptions` 接受[共享插件选项](#共享插件选项)，透传给内置 `@vitejs/plugin-react` 的 `react`，以及 `progressiveChunkSize`。
+
+默认情况下，服务端渲染期间已完成的 `<Suspense>` 边界直接随页面发出，其内容与页面其余部分一起出现；仍在等待数据的边界稍后流式返回。把 `progressiveChunkSize` 设为字节数，可改用 React 的渐进式流式渲染。页面超过该体积后，React 会在页面其余部分之后、每 500 字节发送一个已完成的边界。它们大约在首次绘制 300 ms 后与已到达的其他边界一起显示。当某个大边界出现在更重要的内容之前时，这会有帮助，代价是该边界显示得更晚。
+
+```ts
+voidReact({ progressiveChunkSize: 50_000 });
+```
 
 ### React 运行时
 
@@ -272,7 +502,7 @@ export default defineConfig({
 
 从 `@void/solid` 导入[共享运行时 API](#共享运行时-api)。
 
-Solid 在 GET 导航时，以及路由或其参数发生变化时，都会重新创建页面，因此 `useForm()` 会取到目标记录的 URL 与默认值；布局保持存活。在同一条记录内部，前进/后退、变更请求与 `router.refresh()` 会保留页面并就地更新其 props，已 resolve 的延迟 props 也是如此，因此请在 JSX 或 memo 中读取 props，而不是在组件函数体里复制它们。在同一条记录内导航时，显式设置 `preserveState` 可以覆盖默认行为。
+跨导航保持挂载的页面就地更新其 props，已 resolve 的延迟 props 也是如此，因此请在 JSX 或 memo 中读取 props，而不是在组件函数体里复制它们。
 
 ## Markdown 包
 

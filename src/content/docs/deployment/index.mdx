@@ -5,7 +5,9 @@ description: void deploy 会构建应用、开通资源、执行迁移并完成�
 
 import Callout from '@/components/docs/Callout.astro';
 
-部署成功后，Void 会把部署地址与目标报告的详情一起打印在摘要框中。
+`void deploy` 构建应用、开通资源、应用迁移并完成部署。比较[部署目标功能](/docs/deployment-target-features)，在你自己的 Cloudflare 账户与团队运维的 Void 平台之间做选择。
+
+打开 `void deploy` 打印的地址，在生产环境试用应用。
 
 ## 部署到 Cloudflare
 
@@ -27,13 +29,15 @@ Void 会打开浏览器让你登录，并询问使用哪个账户。之后的部
 
 静态部署会从站点的输出目录上传文件。对于完全静态的 Void Pages 应用，该目录是 `dist/client`。
 
-如果你已经有一个 Worker 与根级的 `wrangler.jsonc` 或 `wrangler.json`，`void deploy` 可以关联它并保留其资源。
+如果你已经有一个 Worker 与根级的 `wrangler.jsonc` 或 `wrangler.json`，`void deploy` 可以关联它并保留其资源。见[部署既有 Worker](/docs/integrations/cloudflare)。
+
+Void 等待上传、迁移与 SQL 导入最多 30 分钟，其他 Cloudflare 步骤最多 10 分钟。超时会指出正在执行的步骤。检查网络连接与 [Cloudflare 状态页](https://www.cloudflarestatus.com)。重试写入之前，先确认 Cloudflare 是否已应用该写入。
 
 ## 准备你的应用
 
 ### 迁移
 
-部署会应用 `db/migrations/` 中待处理的 SQL 迁移。如果你的 schema 有变化却没有对应的迁移，部署会停下来：
+`void deploy` 应用 `db/migrations/` 中待处理的 SQL 文件。如果它因 schema 有变化而停下，生成缺失的迁移：
 
 ```bash
 void db generate
@@ -50,6 +54,8 @@ void deploy --skip-migrations
 应用必须能兼容数据库当前的 schema。两种部署目标都支持该选项；下一次不带它的部署会应用待处理的迁移。也可以用 `void db migrate` 单独执行迁移。
 
 在自己的 Cloudflare 账户上部署 D1 时，Void 会在应用迁移前保存一个恢复点，并打印一条 `void db restore` 命令。迁移出问题时可以据此恢复，然后修正迁移再重新部署。恢复会丢弃恢复点之后的写入，请确认已部署的代码兼容恢复后的 schema。
+
+在 Void 平台上，迁移每次部署运行一次，不受每请求 CPU 与子请求限额约束：套餐限额与 `worker.limits.cpu_ms` 都不适用于迁移。就绪检查与预渲染则像请求一样受这些限额约束。如果就绪检查两次超过某一限额，部署失败并指出该限额及其设置位置。超过限额的页面不会被预渲染，部署警告会给出原因。
 
 ### 环境变量
 
@@ -79,6 +85,32 @@ React Router、TanStack Start 或 vinext 请把同样的设置应用到 `ssr` �
 
 如果只有某个服务端环境选择了 `minify: 'esbuild'`，Void 会给出警告，并在该环境中改用 Oxc。要显式选择 Oxc，请在那里设置 `minify: 'oxc'`。
 
+### Worker source maps
+
+如果 Worker 抛出错误，[Workers Logs](https://developers.cloudflare.com/workers/observability/source-maps/) 可以定位到原始文件与行号。Void 会随 Worker 上传 source map，默认省略源码文本（`sourcesContent`）。
+
+如果你把 source map 发到自己的错误追踪平台，并希望它显示源码，请在 map 中保留文本：
+
+```ts
+import { defineConfig } from 'vite';
+import { voidPlugin } from 'void';
+
+export default defineConfig({
+  plugins: [voidPlugin()],
+  environments: {
+    void_worker: {
+      build: { rolldownOptions: { output: { sourcemapExcludeSources: false } } },
+    },
+  },
+});
+```
+
+要在部署时不带 source map，改为在那里设置 `build: { sourcemap: false }`。与压缩一样，React Router、TanStack Start 或 vinext 用 `ssr`，vinext App Router 同时用 `ssr` 与 `rsc`。
+
+Void 平台使用原始文件做[安全扫描](/docs/platform/administration/security-audits)。构建把原始文件保存在 Worker 输出旁边，例如 `dist/ssr.original-sources.json`。直连 Cloudflare 部署不会上传该文件。
+
+在 Void 平台上，显式设置 `sourcemapExcludeSources: false` 会把文本同时纳入 map 与独立文件。两份副本都计入扫描大小限额。设为 `true` 可完全省略原始源码，只扫描打包后的代码。
+
 ## 从 GitHub 部署
 
 为已保存的目标与包管理器生成一个工作流：
@@ -89,11 +121,13 @@ void init --github
 
 每次 push 时，pnpm 工作流使用检出的 `package.json` 中声明的版本。没有声明时使用 `PNPM_FALLBACK`：安装过该项目的主版本；尚未安装过则为 `latest`。
 
-对于 Cloudflare，把 `CLOUDFLARE_API_TOKEN` 添加到仓库密钥中。该令牌需要访问你的应用所使用的账户与产品。PostgreSQL 与 MySQL 应用还需要 `DATABASE_URL`。
+对于 Cloudflare，把 `CLOUDFLARE_API_TOKEN` 添加到项目密钥中。该令牌需要访问你的应用所使用的账户与产品。PostgreSQL 与 MySQL 应用还需要 `DATABASE_URL`。
 
-## 团队平台 CI
+Worker 预览 URL 与 Cloudflare Access 凭据见 [Cloudflare CI 配置](/docs/integrations/cloudflare)。
 
-对于核心自托管平台，使用你自己的工作流与项目部署令牌。设置 `VOID_TOKEN`、`VOID_API_URL` 与项目 slug，然后在每个全新的 CI 环境中连接：
+### 团队平台 CI
+
+对于 Void 平台，使用你自己的工作流与[项目部署令牌](/docs/platform/installation/first-deployment)。设置 `VOID_TOKEN`、`VOID_API_URL` 与项目 slug，然后在每个全新的 CI 环境中连接：
 
 ```bash
 void connect "$VOID_API_URL" --no-login
@@ -106,7 +140,7 @@ void deploy --platform void --project "$VOID_PROJECT"
 void github connect <project> --repo <owner/repo> --executor github_actions
 ```
 
-授权该仓库，在仓库中设置 `VOID_API_URL`，并在生成的工作流中保留 `permissions: id-token: write`。
+授权该项目，在项目中设置 `VOID_API_URL`，并在生成的工作流中保留 `permissions: id-token: write`。
 
 如果平台支持托管的 Git 构建，GitHub App 可以在 push 时直接部署，无需工作流文件。
 
@@ -116,7 +150,9 @@ void github connect <project> --repo <owner/repo> --executor github_actions
 
 ## 部署到团队平台
 
-使用管理员提供的 API URL。在新的或尚未关联的应用中：
+如果你要搭建平台，可使用带 Cloudflare Access 的 [Void 浏览器安装器](/docs/self-hosted-platform)，或[用 CLI 安装](/docs/platform/installation/cli)。
+
+如果团队已有平台，使用管理员提供的 API URL。在新的或尚未关联的应用中：
 
 ```bash
 void connect platform.example.com
@@ -125,9 +161,17 @@ void deploy --platform void --project my-app
 
 按提示登录并确认创建项目。要使用已有项目，运行 `void project link`。之后的部署会使用已保存的目标。
 
-项目所有者可以[共享访问权限](/docs/platform)。要为团队安装平台，请从[安装 Void 平台](/docs/platform)开始，它也对比了两种部署目标的功能差异。
+一次部署最多包含 100,000 个静态资源文件，这是 Workers for Platforms 上 Cloudflare 为每个 Worker 版本设置的限额。较旧平台允许 5,000 个；[升级平台](/docs/reference/cli/platform-installation)可提高限额。
 
-## 部署到另一个 Void 平台
+部署只上传平台尚没有的文件，打包为最大 8 MiB 的分块。更大的文件单独作为一个分块。平台升级到分块上传之后的第一次部署，可能需要再次上传大型项目的全部文件。如果部署上传过程中输出目录中的文件发生变化，部署会停止。等没有进程写入输出目录后，再运行 `void deploy`。
+
+包含超过 5,000 个静态资源文件的部署需要 void CLI 1.19.0 或更高版本，这是首个支持分块上传的版本。更旧的 CLI 逐个上传文件，在这种规模下耗时过长，因此平台会在上传任何文件之前停止部署，并提示用 `npm i -g void@latest` 升级。旧版 CLI 仍可部署最多 5,000 个文件。
+
+当部署清单声明了就绪端点时，平台会在切换流量前检查新 Worker 能否启动。Void 会把这一能力随构建后的 Worker 一并记录，即使 Vite 清单生成被关闭也是如此。CLI 为 jobs、队列或迁移包装的框架 Worker 也会声明该端点。较旧或自定义的构建输出仍可在没有该元数据的情况下部署。待处理的迁移始终需要通过就绪检查。如果启动因缺少必需密钥而失败，检查 `void secret list` 后再重新部署。
+
+项目所有者可以[共享访问权限](/docs/project-collaboration)。
+
+### 部署到另一个 Void 平台
 
 要单次部署到不同的平台，连接它并命名它的项目：
 
@@ -136,7 +180,7 @@ void connect second.example.com
 VOID_API_URL=https://second.example.com void deploy --platform void --project my-app
 ```
 
-这样可以保留你已保存的目标。每个平台都有各自的项目、密钥与数据。
+这样可以保留你已保存的目标。每个平台都有各自的项目、密钥与数据。目标选择与其他 flag 见 [CLI 参考](/docs/reference/cli/deploy)。
 
 ## 日志与回滚
 

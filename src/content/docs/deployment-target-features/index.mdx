@@ -1,0 +1,31 @@
+---
+title: 部署目标能力
+description: 对比直连 Cloudflare 与自托管 Void 平台两种部署目标可用的功能。
+---
+
+你可以[直连部署到 Cloudflare](/docs/deployment#部署到-cloudflare)，也可以[部署到团队的 Void 平台](/docs/deployment#部署到团队平台)。两种目标使用相同的应用 API。Void 平台额外提供共享访问权限与部署历史。
+
+平台一列的说明同时适用于[浏览器安装器](/docs/self-hosted-platform)与 [CLI 安装](/docs/platform/installation/cli)。下表中的开关是[平台安装选项](/docs/reference/cli/platform-installation)。
+
+| 功能                                          | 直连 Cloudflare               | Void 平台                                                                                 |
+| --------------------------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------- |
+| 静态站点、SPA 与原生 Pages SSR                | 支持                          | 支持                                                                                      |
+| 路由规则、WebSocket、队列、cron 与 ISR        | 支持                          | 支持                                                                                      |
+| D1、KV、R2 以及通过 Hyperdrive 接入的外部 SQL | 支持                          | 支持                                                                                      |
+| Workers AI 与提供方请求                       | 你的账户与网关                | 安装网关与代理                                                                            |
+| [特性开关](/docs/flags)                       | 配置一个 Flagship 应用        | 安装器托管的平台上禁用                                                                    |
+| [Workflow](/docs/workflows)                   | 支持                          | 支持，受项目套餐配额限制                                                                  |
+| `void/image` 的 Browser Run                   | 你账户的绑定                  | 经代理使用平台账户；仅 Quick Actions，按套餐计量                                          |
+| [图片转换](/docs/images)                      | 你账户的绑定                  | 用 `--images` 启用；经代理使用平台账户，按套餐计量                                        |
+| 运行时日志                                    | 实时 Cloudflare tail          | 保留的平台日志                                                                            |
+| 应用回滚                                      | Worker 版本                   | 保留的平台部署记录                                                                        |
+| 类型化 Durable State 与原生 Durable Objects   | 支持                          | 支持                                                                                      |
+| 沙箱                                          | Workers Paid；部署使用 Docker | 需要平台账户开通 Workers Paid                                                             |
+| 每次部署的安全审计                            | 不可用                        | 用 `--security-audits` 启用；需要 Workers Paid、Containers 以及 Workers AI 访问权限或额度 |
+| 自定义应用域名                                | 支持                          | 用 `--custom-domains` 启用                                                                |
+| 生成的 GitHub 部署工作流                      | 支持                          | 用带范围的开发者令牌接入你自己的 CI                                                       |
+| 用户控制台与托管的 GitHub 构建                | 不要求                        | 需要自定义安装                                                                            |
+
+在平台 API 上打开 `/admin/` 即可使用内置的管理员控制台。
+
+平台使用的资源参见 [Cloudflare 资源占用](/docs/platform/installation/domains#cloudflare-资源占用)。

@@ -3,9 +3,11 @@ title: 禁用与卸载
 description: 暂停一个平台而不删除它的数据，或者卸载它并移除它的 Cloudflare 资源。
 ---
 
+如果你用的是 Void 浏览器安装器，在运行这些命令之前请先[恢复安装记录](/docs/platform/installation/maintenance)。在安装器中选择 **Finish** 会让平台继续运行。
+
 要在不删除数据的情况下暂停平台：
 
-```sh
+```bash
 void platform disable [id] --plan
 void platform disable [id]
 ```
@@ -14,7 +16,7 @@ void platform disable [id]
 
 启用会用所选运行时重新部署平台 Worker、校验它们，然后恢复流量。传入 `--runtime <path>` 可以用自定义的平台构建启用：
 
-```sh
+```bash
 void platform enable [id] --plan
 void platform enable [id]
 ```
@@ -27,7 +29,7 @@ void platform enable [id]
 
 先预览要移除的内容，再应用：
 
-```sh
+```bash
 void platform uninstall [id] --plan
 void platform uninstall [id]
 ```
@@ -40,7 +42,7 @@ void platform uninstall [id]
 
 要顺带移除安装器名下符合条件的数据资源：
 
-```sh
+```bash
 void platform uninstall [id] --purge-data
 ```
 
@@ -50,7 +52,7 @@ void platform uninstall [id] --purge-data
 
 先用 `--plan` 查看 Void 会按什么顺序删除哪些资源、又会保留哪些，确认之后再运行第二条命令。
 
-```sh
+```bash
 void platform uninstall [id] --purge-resources --plan
 void platform uninstall [id] --purge-resources
 ```
@@ -63,7 +65,7 @@ void platform uninstall [id] --purge-resources
 
 例如你删除了 AI Gateway 又用同名新建了一个，请检查 Void 将要保留的资源列表。当 Cloudflare 报告该资源是在安装之后创建的，Void 会保留这个替代品。
 
-如果你启用了[安全审计](/docs/platform/administration/security-audits)，即便是普通的卸载也会移除扫描器 Worker、它的容器应用与镜像仓库中的镜像、扫描副本 namespace 及其 sandbox Worker，以及任何遗留的扫描副本。CLI 会列出属于另一个安装的扫描器资源，并把它们原地保留。
+如果你启用了[安全审计](/docs/platform/administration/security-audits)，即便是普通的卸载也会移除扫描器 Worker、它的容器应用与镜像库中的镜像、扫描副本 namespace 及其 sandbox Worker，以及任何遗留的扫描副本。CLI 会列出属于另一个安装的扫描器资源，并把它们原地保留。
 
 扫描数据位于平台 R2 bucket 的 `security-scans/` 下。要移除它，请清空 bucket，或用 `--purge-resources` 删除该 bucket。删除单个项目也会删除它的问题与扫描数据。
 
@@ -72,6 +74,8 @@ void platform uninstall [id] --purge-resources
 它绝不会移除 zone、被接管的资源、外部 PostgreSQL、其他 Email Routing 设置、Analytics Engine dataset、你所选择的 Access 策略或身份提供方，也不会移除 API 令牌。之后请自行吊销你为平台创建的那些 API 令牌。
 
 在做任何改动之前，`--purge-resources` 会检查是否还有项目残留，以及它能否读取计划删除的资源。请先用 `void project delete <name>` 删除所有项目。
+
+删除项目可能给运行中的平台留下待处理的工作，例如清空其[存储 bucket](/docs/storage)、[Artifacts](/docs/artifacts) namespace 或 [AI Search](/docs/ai-search) namespace，或重试被 Cloudflare 拒绝的删除。只有平台能完成这些工作，因此 `--purge-resources` 还会等待它们全部结束。它会列出残留工作的种类、各有多少条，以及最后一条错误。多数工作几分钟内结束；清空大型 bucket 或 Artifacts namespace 可能需要一小时或更久。带有未完成分片上传的 bucket（在列表中记为 `cf-resource`）会等待约一周，直到 Cloudflare 丢弃该上传。结束后重跑同一条命令即可。要不等待直接卸载，请自行删除这些 Cloudflare 资源，把它们的记录从 `project_cleanup_jobs` 表中移除，然后重跑。
 
 把 `CLOUDFLARE_API_TOKEN` 设为具备 `--plan` 所列 Edit 权限的令牌。浏览器登录无法删除 DNS 记录或 Access 资源。位于独立身份账户中的 Access 资源需要那个账户里的权限；启用了邮件的平台还需要发信域名所在 zone 上的 **Zone → Email Routing Rules → Edit**。
 

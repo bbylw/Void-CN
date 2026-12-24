@@ -81,7 +81,7 @@ export async function loader({}: Route.LoaderArgs) {
 
 KV、存储、AI、cron 任务与队列等能力参见[支持的资源与后台任务](/docs/frameworks#能力与限制)。
 
-要在本地运行队列消费者，请启动开发服务器并使用[手动队列触发](/docs/queues#本地开发)，传入开发服务器的端口与 `.void/dev-trigger-token` 中的令牌。在开发或预览环境中调用 `send()` 会接受消息，但不会运行消费者。预览会从你的项目中读取 `queues/` 与 `env.ts`，所以请让两者保持构建应用时的状态。
+要测试消费者，向[开发服务器](/docs/queues#本地开发)发送一个批量消息。
 
 ### 环境变量
 

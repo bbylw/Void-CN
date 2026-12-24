@@ -31,6 +31,12 @@ export default defineQueue<Message>(async (batch, env) => {
 
 以 `_` 开头的文件或目录会被忽略。
 
+每个批次都是一个[请求](/docs/request-state)：请求 locals 在每个批次开始时都是全新的。
+
+[全局中间件](/docs/server-routing#全局中间件)不会为批次运行。把日志或计时放进处理器，[任务也是如此](/docs/jobs#日志与计时)。在 Void 平台上，用旧版 Void 部署的应用会在每个批次之前运行其中间件，直到你重新部署。如果该中间件发生重定向，批次会被重试。
+
+队列处理器拿不到 `ctx`。要在批次结束后继续运行工作，请使用来自 `void` 的 [`waitUntil()`](/docs/server-routing)。
+
 ## 发送消息
 
 通过与队列名相同的属性发送消息。TypeScript 会按消费者的 `defineQueue<T>` 类型检查每条消息。
@@ -40,7 +46,7 @@ import { defineHandler } from 'void';
 import { queues } from 'void/queues';
 
 export const POST = defineHandler(async (c) => {
-  const order = await c.req.json();
+  const order = await c.req.json<{ email: string }>();
   // 完全类型安全：body 必须匹配 queues/emails.ts 中的 Message 接口
   await queues.emails.send({
     to: order.email,
@@ -77,6 +83,8 @@ export default defineQueue<Message>(async (batch, env) => {
 每条消息以最先调用的 `ack()` 或 `retry()` 为准。没有显式给出结论的消息，在处理器成功时会被确认，抛出异常时会被重试；Void 会自动记录处理器抛出的错误，不会再把它丢弃。
 
 每条消息的 `timestamp` 字段是一个 `Date` 对象。
+
+在 Void 平台上，每个批次像请求一样受套餐的 CPU 与子请求限额约束。超出限额的批次会失败，其消息会被重试，而每次重试都计入 `maxRetries`。请把批次控制在一次处理器运行能在限额内完成的大小，或调低 `maxBatchSize`。
 
 ## 消费者选项
 
@@ -132,15 +140,9 @@ export default defineQueue<Message>(async (batch, env) => {
 
 ## 本地开发
 
-在原生 Void 应用中，开发服务器上向 `queues.emails` 发送消息会运行你的邮件消费者。要尝试某个特定批次，请把它发送到本地队列端点。
+在原生 Void 应用中，`queues.emails.send()` 会在开发服务器上运行消费者。在[受支持的框架](/docs/frameworks)中，请自行触发消费者，以配合框架的绑定进行测试。
 
-```text title="POST /__void/queue"
-Content-Type: application/json
-
-{ "queue": "<queue-name>", "messages": [{ "id": "1", "timestamp": <unix_ms>, "body": <any>, "attempts": 1 }] }
-```
-
-启动开发服务器，复制它打印的 `curl` 命令。该命令包含本地端口与触发令牌。下面的示例向 `emails` 消费者发送一封订单确认邮件。
+启动开发服务器，复制它打印的 `curl` 命令。命令包含服务器端口与来自 `.void/dev-trigger-token` 的令牌。向 `emails` 消费者发送一封订单确认邮件来尝试。
 
 ```bash
 curl -X POST http://localhost:5173/__void/queue \
@@ -149,4 +151,6 @@ curl -X POST http://localhost:5173/__void/queue \
   -d '{"queue":"emails","messages":[{"id":"1","timestamp":'$(date +%s000)',"body":{"to":"alice@example.com","subject":"Order confirmed"},"attempts":1}]}'
 ```
 
-在受支持的元框架中，请使用开发端点以框架的绑定运行消费者。仅本地发送不会运行它。手动触发器只在开发服务器中可用。
+在终端中查找 `Send to alice@example.com: Order confirmed`。未知的队列名返回 `404`。触发器只在开发服务器上可用。
+
+在 TanStack Start、React Router 与 vinext 中，`send()` 在开发与预览环境下接收消息，但不会运行消费者。预览会从工作副本读取 `queues/` 与 `env.ts`，因此改动其中任一项后请重新构建。

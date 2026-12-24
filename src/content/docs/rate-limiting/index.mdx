@@ -1,0 +1,77 @@
+---
+title: 速率限制
+description: 用 Cloudflare 限流器限制每个用户调用路由的频率，Cloudflare 账户和 Void 平台均可用。
+---
+
+限制某人调用路由的频率，避免一个人耗尽某个高成本功能。下面这个例子允许每个已登录用户一分钟总结 10 篇文档。它使用 Cloudflare 的[限流器](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)，在你自己的 Cloudflare 账户和 Void 平台上行为一致。
+
+## 添加限流器
+
+在 `void.config.ts` 中声明：
+
+```ts
+import { defineConfig } from 'void/config';
+
+export default defineConfig({
+  cloudflare: {
+    ratelimits: [
+      {
+        name: 'SUMMARIZE_LIMITER',
+        namespace_id: '1001',
+        simple: { limit: 10, period: 60 },
+      },
+    ],
+  },
+});
+```
+
+`namespace_id` 是你选择的整数，以字符串表示。`period` 为 `10` 或 `60` 秒。运行 `void prepare` 或启动 dev server，生成 `c.env.SUMMARIZE_LIMITER` 的类型。
+
+## 在路由中检查
+
+在要保护的工作之前调用 `limit()`：
+
+```ts
+// routes/api/summarize.ts
+import { defineHandler } from 'void';
+import { requireAuth } from 'void/auth';
+
+export const POST = defineHandler(async (c) => {
+  const user = requireAuth(c);
+  const { success } = await c.env.SUMMARIZE_LIMITER.limit({ key: user.id });
+  if (!success) {
+    return c.json({ error: 'Try again in a minute.' }, 429);
+  }
+  // …summarize the document
+  return { ok: true };
+});
+```
+
+要验证它，启动 dev server 并发送 11 次请求。最后一次返回 `429`。dev server 在时钟分钟变化时重新计数，因此把这些请求在同一分钟内发出。已部署的应用可能在拒绝之前多放行少量请求，如[精确度](#精确度)所述。
+
+每个 `key` 有自己的计数。使用用户、团队或 API key 的 ID。避免用 IP 地址，因为很多人可能共用一个。
+
+## 使用多个限额
+
+每个限额使用自己的 `namespace_id`。ID 和 key 相同的限流器计入同一个计数，即使名称不同。
+
+```ts
+ratelimits: [
+  { name: 'SUMMARIZE_LIMITER', namespace_id: '1001', simple: { limit: 10, period: 60 } },
+  { name: 'UPLOAD_LIMITER', namespace_id: '1002', simple: { limit: 3, period: 10 } },
+],
+```
+
+改变 ID 会重新开始计数。部署、回滚或重命名绑定不会。
+
+## 精确度
+
+Cloudflare 在每个位置分别计数，并在后台更新计数。突发流量可能超出限额少量请求，请求到达两个位置的人在各位置有独立计数。给限流器添加 `scope: 'global'` 可跨所有位置计数。
+
+不要把限流器用于计费或任何绝不能超限的场景。那种计数请保存在 [Durable Object](/docs/durable-state) 或你的[数据库](/docs/database)中。
+
+## Void 平台
+
+速率限流器在已升级到支持版本的所有 Void 平台上可用。无需开启任何开关。部署到旧版平台会在构建前停止。
+
+你的 `namespace_id` 为项目私有。两个都选择 `1001` 的项目互不影响，因此也无法有意共享一个限额。一个项目的所有部署共享计数。[私有预览](/docs/platform/administration/connected-apps#私有预览)是独立项目，有独立计数。在你自己的 Cloudflare 账户上，使用 `1001` 的每个 Worker 共享计数。

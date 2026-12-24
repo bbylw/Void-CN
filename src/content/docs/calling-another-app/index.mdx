@@ -1,0 +1,423 @@
+---
+title: 调用其他应用
+description: 在服务端代码中为使用你应用的用户或以应用自身身份调用另一个 Void 应用，无需公开端点、token 或 CORS。
+---
+
+一个 Void 应用可以用 `callApp()` 调用另一个应用的路由。平台会检查是哪个应用在调用，若 Void 已核验用户身份，调用会携带使用你应用的那位用户。两个应用都不保存密钥，调用也不经过公开主机名，因此在[零信任](/docs/platform/administration/zero-trust)之后的项目之间也可以工作。
+
+本指南贯穿一个示例：dashboard 展示来自 inbox 应用的未读计数。
+
+## 让 Inbox 接受调用
+
+被调用的应用在 `callers` 中列出可调用它的应用。每个键是该应用路由使用的名称，每个值是允许调用的平台项目：
+
+```ts title="inbox/void.config.ts"
+import { defineConfig } from 'void/config';
+
+export default defineConfig({
+  callers: { dashboard: 'dashboard-prod' },
+});
+```
+
+之后，每个接收调用的路由文件在 `allowApps` 中列出调用方。它覆盖该文件导出的所有方法：
+
+```ts title="inbox/routes/api/notifications/count.ts"
+import { defineHandler, getAccessIdentity } from 'void';
+import type { AllowApps } from 'void';
+import { countUnread } from '../../../src/notifications';
+
+export const allowApps: AllowApps = ['dashboard'];
+
+export const GET = defineHandler(async (c) => {
+  const person = getAccessIdentity(c.req.raw);
+  if (!person) {
+    return c.json({ error: 'sign in' }, 401);
+  }
+  return c.json({ unread: await countUnread(person.email) });
+});
+```
+
+没有配置 `callers` 的项目、以及没有 `allowApps` 的路由文件，不接受任何调用。平台会在 inbox 的代码运行之前拒绝来自其他各方的调用。
+
+inbox 决定调用可以运行到哪个路由。在你的任何处理器或中间件运行之前，inbox 会检查自己的路由匹配到该路径与方法的路由，只有当该路由文件的 `allowApps` 列出了调用方才运行调用。`routes/api/items/[id].ts` 中的 `allowApps` 不会开放 `routes/api/items/archived.ts`（它先应答 `/api/items/archived`）；`routes/[...path].ts` 中的 `allowApps` 也不会开放 `routes/files/[...].ts`（它同样应答 `/files`）。Better Auth 的 `/api/auth/*`、Void 自己的 `/__void/*` 端点与页面永远不接收调用，即使某个带 `allowApps` 的路由文件匹配到同一路径。
+
+在 Void Cloud 上，平台也会在 inbox 运行之前检查调用。无论由哪一道检查拒绝，`callApp()` 都会抛出 code 为 `refused` 的 `AppCallError`；Void Cloud、原生 Cloudflare 部署、`void dev` 与 `createTestApp()` 下均是如此。
+
+`void.config.ts` 中 `routing` 的 Rewrite、重定向与兜底路由不适用于调用，因此被检查的路由就是实际运行的路由。接收调用的处理器中的 `c.rewrite()` 是 inbox 自己的决定，因此它 Rewrite 到的路由即使没有 `allowApps` 也会运行该调用。
+
+`getAccessIdentity()` 返回调用所指向的用户，其身份由 Void 核验，与该用户自己访问时一致；应用自身发起的调用则返回 `null`。用 `AllowApps` 标注 `allowApps` 后，未出现在 `callers` 中的名称会成为类型错误，因为 `void prepare` 与开发服务器会根据配置生成这些名称。
+
+## 从 Dashboard 调用 Inbox
+
+调用方应用在 `apps` 中声明它调用的应用：
+
+```ts title="dashboard/void.config.ts"
+import { defineConfig } from 'void/config';
+
+export default defineConfig({
+  apps: { inbox: { project: 'inbox-prod' } },
+});
+```
+
+两个项目必须在任一方部署之前就存在。如果部署中的 `callers` 或 `apps` 引用了平台上不存在的项目，会以 `app_call_project_not_found` 失败。要先创建项目但不部署，可以在该应用目录运行 `void project link`，选择 **Create new project**。互相引用的两个应用随后即可分别部署。
+
+之后可以在任意服务端代码中按名称调用：
+
+```ts title="dashboard/routes/api/badge.ts"
+import { defineHandler } from 'void';
+import { callApp } from 'void/apps';
+
+export const GET = defineHandler(async (c) => {
+  const res = await callApp('inbox', '/api/notifications/count');
+  return c.json(await res.json<{ unread: number }>());
+});
+```
+
+`callApp(name, input, init?)` 接收路径或 `Request`，并返回 inbox 自己的 `Response`，无论状态码是什么。JSON、带文件的表单数据、二进制与流式请求体原样透传。
+
+## 调用指向谁
+
+无需设置标志。当 dashboard 的请求来自经 Cloudflare Access 由 Void 核验身份的用户时，处理该请求期间发起的每次调用都指向该用户。否则调用以 dashboard 应用自身身份发出，inbox 会看到 `getAccessIdentity()` 返回 `null`。以下情形属于后者：
+
+- 定时任务、队列、Workflow 以及房间或其他 Durable Object；
+- 在用户请求开始 60 秒之后发起的调用，例如晚到的 `waitUntil()` 任务；
+- dashboard 以其他方式登录用户，例如通过 Better Auth 使用 GitHub；
+- 请求本身就是来自其他应用的调用。指向用户的调用不会链式传递：如果 inbox 在处理 dashboard 调用时又调用了第三个应用，那次调用以 inbox 自身身份发出。
+
+指向用户的调用只要求该用户当下正在使用 dashboard。他们不需要在 inbox 中有会话，也永远不会看到 inbox 的登录提示。
+
+## 调用方是哪个应用
+
+`getCaller()` 返回来自 `callers` 的调用方应用名称；浏览器请求、定时任务或队列中为 `null`。可用于日志与速率限制：
+
+```ts title="inbox/routes/api/notifications/count.ts"
+import { defineHandler, getCaller } from 'void';
+
+export const GET = defineHandler(async (c) => {
+  const caller = getCaller(); // { app: 'dashboard' } or null
+  console.log('unread count for', caller?.app ?? 'a browser');
+  // ...
+});
+```
+
+在 `allowApps` 中列出某应用，即信任它可以在该路由上代表使用它的用户行事。
+
+## 被调用应用中的本地用户
+
+转发用户与在你的应用中为其开通账号是两回事。`getAccessIdentity()` 始终返回被转发的用户。来自其他应用的调用中，`getUser()` 返回 `null`，除非你的应用使用 [`cloudflareAccess()`](/docs/auth) 并通过 `appCallUsers` 启用：
+
+```ts title="inbox/auth.ts"
+import { defineAuth } from 'void/auth';
+import { cloudflareAccess } from 'void/auth/cloudflare-access';
+
+export default defineAuth(({ defaults }) => ({
+  ...defaults,
+  plugins: [
+    cloudflareAccess({
+      teamDomain: 'https://your-team.cloudflareaccess.com',
+      audience: 'your-application-aud-tag',
+      appCallUsers: 'existing',
+    }),
+  ],
+}));
+```
+
+| `appCallUsers` | 指向用户的调用中 `getUser()` 的返回值                   |
+| -------------- | ------------------------------------------------------- |
+| 省略           | `null`                                                  |
+| `'existing'`   | 邮箱核验通过且匹配的用户，否则 `null`。不创建任何账号。 |
+| `'create'`     | 同上；没有该邮箱的用户时新建一个。                      |
+
+其他取值都会报错，因此环境变量中的笔误不会误建账号。
+
+`'create'` 会为从未打开过你应用的人创建账号与已核验身份。仅当你的应用需要为调用方送来的每个人提供自己的用户 ID 时才使用。
+
+调用不会保存会话、不会设置 cookie，也不会改动既有账号。邮箱未经核验的账号（例如从未确认的邮箱密码注册）不会被匹配，`'create'` 也不会再补建第二个。用户自己通过 Access 访问后，邮箱会被标记为已核验；此前会先[清除陌生人可能添加的内容](/docs/auth#邮箱未验证的账号)，此后调用即可匹配到该账号。
+
+## 不带用户的调用
+
+来自定时任务或队列的调用不带用户。应答这类调用的路由应只处理不针对单个用户的信号与汇总，例如“订阅源导入完成”或跨所有用户的计数。绝不要从请求体取出用户并据此行事：这样做等于把所有用户都托付给调用方。
+
+唯一的例外是指明了用户、不携带其他内容的变更信号。它只告诉接收方为该用户重新拉取一次。
+
+### 实时更新
+
+这里 inbox 通知 dashboard 某人的通知有更新。inbox 在 `apps` 中列出 dashboard，dashboard 在 `callers` 中列出 inbox：
+
+```ts title="inbox/src/notify.ts"
+import { callApp } from 'void/apps';
+
+// Called from a queue consumer, so no person goes with it.
+export async function notificationsChanged(email: string) {
+  await callApp('dashboard', '/api/hooks/inbox', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email }),
+  });
+}
+```
+
+```ts title="dashboard/routes/api/hooks/inbox.ts"
+import { defineHandler } from 'void';
+import type { AllowApps } from 'void';
+import { live } from '../../../src/live';
+
+export const allowApps: AllowApps = ['inbox'];
+
+export const POST = defineHandler(async (c) => {
+  const { email } = await c.req.json<{ email: string }>();
+  await live.publish(`inbox:${email}`, { changed: true });
+  return c.body(null, 204);
+});
+```
+
+dashboard 通过 [`void/live`](/docs/live) 把信号推给浏览器。浏览器随后重新请求 `/api/badge`，这是来自该用户的普通请求，并以该用户身份调用 inbox。
+
+当其他应用是实时数据（例如谁在线）的权威来源时，改为订阅它的主题。
+
+## Live 订阅
+
+dashboard 掌握谁在线，inbox 想展示这一信息。dashboard 已经在自己的 [`void/live`](/docs/live) 流上发布 `presence`，因此 inbox 订阅该主题并把它中转给自己的标签页。与实时更新一样，dashboard 在 `callers` 中列出 inbox，inbox 在 `apps` 中列出 dashboard。
+
+### 让 Dashboard 接收订阅
+
+dashboard 的流路由像普通路由一样，通过 `allowApps` 接收来自 inbox 的订阅：
+
+```ts title="dashboard/routes/live.ts"
+import { defineHandler } from 'void';
+import type { AllowApps } from 'void';
+import { live } from '../src/live';
+
+export const allowApps: AllowApps = ['inbox'];
+
+export const GET = defineHandler((c) => live.connect(c));
+export const POST = defineHandler((c) => live.control(c));
+```
+
+它的 `onSubscribe` 决定每个主题。来自其他应用的订阅中，`getCaller()` 返回该应用，连接的所有者为 `app:inbox`，`ctx.user` 与 `getAccessIdentity()` 为 `null`：
+
+```ts title="dashboard/src/live.ts"
+import { getCaller } from 'void';
+import { defineLiveStream } from 'void/live';
+
+export const live = defineLiveStream({
+  id: 'app',
+  async onSubscribe(ctx) {
+    if (getCaller()) {
+      // Org-wide presence, and per-person signals that only say "changed".
+      if (ctx.topic === 'presence' || /^changed:[^:]+$/.test(ctx.topic)) return;
+      return new Response('Forbidden', { status: 403 });
+    }
+    // ...the dashboard's own tabs
+  },
+});
+```
+
+### 在 Inbox 中中转
+
+inbox 在 `relay` 中指明 dashboard 的流路由与要中转的主题：
+
+```ts title="inbox/src/live.ts"
+import { defineLiveStream } from 'void/live';
+
+export const live = defineLiveStream({
+  id: 'app',
+  relay: { dashboard: { path: '/live', topics: ['presence', 'changed:*'] } },
+  async onSubscribe(ctx) {
+    if (ctx.topic === 'dashboard:presence') return;
+    if (ctx.topic === `dashboard:changed:${ctx.user?.email}`) return;
+    return new Response('Forbidden', { status: 403 });
+  },
+});
+```
+
+每个中转主题都是一个以应用名命名的 inbox 主题：`dashboard:presence` 与 `dashboard:changed:<email>`。inbox 的标签页像订阅其他主题一样订阅它，inbox 的 `onSubscribe` 仍决定谁可以订阅：
+
+```ts title="inbox/src/presence.ts"
+import { connectLiveStream } from 'void/live/client';
+
+const stream = connectLiveStream('/live');
+await stream.subscribe<{ online: number }>({
+  id: 'presence',
+  topic: 'dashboard:presence',
+  onEvent: (event) => console.log(event.data.online),
+});
+```
+
+`path` 是同时调用 `live.connect()` 与 `live.control()` 的 dashboard 路由。`topics` 中，冒号之间为 `*` 的一段匹配任意一段，末尾的 `*` 匹配主题剩余部分。因此 `'changed:*'` 匹配 `changed:ada@example.com`；`'Person:*'` 匹配 `Person:1` 与 `Person:org:1`；`'changed:*:count'` 匹配 `changed:a:count`，但不匹配 `changed:a:b:count`。不匹配任何模式的主题是普通的 inbox 主题。
+
+当第一个标签页订阅 `dashboard:presence` 时，该主题的 Durable Object 通过 `callApp()` 向 dashboard 打开一个订阅，并把每个事件发给主题上的所有标签页。最后一个标签页离开后关闭订阅。主题上的一千个标签页共享同一个订阅。
+
+打开订阅需要一点时间，标签页自身的订阅不会等待它。因此中转订阅一旦打开，已订阅的标签页即使在 dashboard 未发布任何内容时，也会报告 `live` 且 `missed: true`。
+
+连接断开后，中转订阅按 live 客户端的退避策略重连并从断点续传。如果无法判断错过了什么（dashboard 在离线期间发布过，或 inbox 主题重启过），每个标签页的订阅会再次报告 `live` 且 `missed: true`。按普通[订阅状态](/docs/live#订阅状态)每次重新拉取。
+
+### 应用自身身份
+
+订阅比请求活得久，携带用户的 60 秒授权无法覆盖它。因此中转始终以 inbox 自身身份订阅，即使是由用户的订阅请求发起的；dashboard 也会拒绝携带用户的应用订阅。
+
+由此决定中转主题可以承载的内容：全组织范围的数据（如在线状态或人员目录），以及不含内容的单人变更信号。单人内容仍要通过指向该用户的调用：标签页收到 `changed` 后，通过自己的请求重新拉取，以该用户身份调用 dashboard。
+
+### 每条记录一个主题
+
+dashboard 按记录发布主题（如 `Person:<id>`）时，用一个模式中转全部，并在 inbox 的 `onSubscribe` 中逐个检查。该钩子运行在标签页自己的订阅请求中，因此其中的 `callApp()` 携带该标签页的用户，dashboard 可以据此判断该用户能否读取该记录：
+
+```ts title="inbox/src/live.ts"
+import { callApp } from 'void/apps';
+import { defineLiveStream } from 'void/live';
+
+export const live = defineLiveStream({
+  id: 'app',
+  relay: { dashboard: { path: '/live', topics: ['Person:*'] } },
+  async onSubscribe(ctx) {
+    const record = /^dashboard:(Person:.+)$/.exec(ctx.topic);
+    if (record) {
+      const res = await callApp(
+        'dashboard',
+        `/api/can-read?topic=${encodeURIComponent(record[1])}`,
+      );
+      if (res.ok) return;
+    }
+    return new Response('Forbidden', { status: 403 });
+  },
+});
+```
+
+dashboard 在自己流的 `onSubscribe` 中用 `ctx.topic.startsWith('Person:')` 放开整个类型，并在一个 `allowApps` 列出 inbox 的路由中，根据 `getAccessIdentity()` 应答 `/api/can-read`。放开一个类型等于把该类型的所有记录都托付给 inbox，正如在 `allowApps` 中列出某应用等于在该路由上信任它。
+
+### 撤销、限额与成本
+
+- **撤销。** dashboard 在 15 分钟后关闭应用订阅。中转订阅一秒内重连，每次重连都重新经过 `callers`、`allowApps` 与 `onSubscribe` 检查。因此从 dashboard 部署后，把 inbox 移出 `callers` 或 `allowApps` 会在 15 分钟内生效。拒绝会停止中转：包括平台或 dashboard 路由闸门拒绝调用、dashboard 中间件返回 `401` 或 `403`、`onConnect` 或 `onSubscribe` 拒绝，或触及以下任一限额。每次重试都是一次对 dashboard 的请求，而拒绝很少在几秒内解除，因此 inbox 的标签页会暂时保持订阅但收不到任何内容。对主题的订阅（如页面加载）会在拒绝满 30 秒后重试一次，即使期间所有标签页都已离开；主题在满 15 分钟后会自行重试一次，与 dashboard 的定时关闭周期相同。中转恢复后，未离开的标签页会得知自己可能错过了事件。inbox 会记录每次拒绝及排查方向，以及每次重试。主题 Durable Object 重启后保留拒绝的计时。dashboard 不可用时，中转订阅退避重试。未取消订阅就关闭的标签页会在 15 秒内被发现，最后一个离开后中转订阅随之关闭。从 inbox 流中移除 `relay`，或把它指向另一个 `path`，在部署 inbox 后生效。
+- **单个调用方应用的订阅与连接。** dashboard 的流对同一调用方应用最多接受 1,000 个打开订阅（跨其所有连接）与最多 1,000 条打开连接。超出后以 `SUBSCRIPTION_LIMIT` 拒绝：订阅数超限是订阅被拒，连接数超限是流本身被拒，消息会指明是哪一项。中转订阅记录拒绝并停止，再按普通拒绝处理重试。一个中转主题只持有一条连接与一个订阅，因此未超出订阅限额的 inbox 必然也在连接限额内。连接关闭后归还名额，包括 dashboard 在 15 分钟后的关闭；未正常关闭就消失的连接，会在到达限额时被发现并丢弃。dashboard 最多每 5 秒检查一次这些遗留连接，因此限额处的突发请求只付出一轮检查成本。
+- **Durable Object。** 中转持有一条出站流，因此只要有标签页订阅，每个中转主题都会在 inbox 内存中保留其 Durable Object，按时长计费。dashboard 为每个中转主题持有一个连接 Durable Object，与浏览器标签页相同。
+- **请求。** 打开订阅算作两次对 dashboard 的请求，计入其套餐：一条流加一次订阅；每次重连同样如此，至少每 15 分钟一次。已打开订阅上的事件不计请求。
+
+## 失败与超时
+
+调用未到达 inbox 代码时，`callApp()` 抛出 `AppCallError`。`code` 说明原因：
+
+| `code`           | 触发条件                                                                                     |
+| ---------------- | -------------------------------------------------------------------------------------------- |
+| `not_configured` | 本应用没有该名称的目标。未发起网络调用即抛出。                                               |
+| `refused`        | inbox 未在 `callers` 中列出该应用，实际运行的路由未在 `allowApps` 中列出它，或调用嵌套过深。 |
+| `unavailable`    | 平台维护中，或 inbox 没有部署、已被暂停、抛出错误、超出限额或无法访问。                      |
+| `timeout`        | 调用上的 `signal` 超时；未传 `signal` 时，inbox 发送响应头超过 5 秒。                        |
+
+inbox 代码返回的任何响应（包括 404 或 500）都作为 `Response` 返回。
+
+重定向也一样：`callApp()` 返回 `302`，而不跟随跳转，`redirect` 选项无效。跟随跳转可能把调用指向的用户带到其他站点。如果重定向指向另一个 inbox 路由，用该路径再次调用 `callApp()`。
+
+未传 `signal` 时，inbox 发送响应头超过 5 秒即中止调用。此后响应体可以按需流式传输，大型下载不会被切断。上传则不同：多数路由在应答前读取整个请求体，发送体计入这 5 秒。大型上传请传更长的 `signal`。传入的 `signal` 替换默认值，覆盖整个调用（包括请求体）。作为输入传入的 `Request` 仍保留自己的 signal：先到为准，以该 signal、选项中的 `signal`（或默认值）中较早中止的为准。这与 `fetch` 不同——`fetch` 选项中的 `signal` 会替换请求自带的 signal。处于页面关键路径上的调用应传更短的 `signal`，这样慢的 inbox 只影响页面的一部分，而不是整个请求：
+
+```ts
+import { AppCallError, callApp } from 'void/apps';
+
+let unread: number | null = null;
+try {
+  const res = await callApp('inbox', '/api/notifications/count', {
+    signal: AbortSignal.timeout(1000),
+  });
+  unread = (await res.json<{ unread: number }>()).unread;
+} catch (error) {
+  if (!(error instanceof AppCallError)) throw error;
+}
+```
+
+调用最多嵌套 4 层：被应用调用的应用再被调用时，不能调用第五个。每次调用计为对 inbox 的一次请求，计入其套餐；对 dashboard 而言计为一个子请求。
+
+## 本地开发
+
+`void dev` 中应用没有目标，`callApp()` 抛出 `not_configured`，应用独立运行。目标的开发服务器未运行时抛出 `unavailable`。要调用另一个应用的开发服务器，设置 `VOID_APP_<NAME>_URL`；用 `VOID_PROJECT` 告知对方开发服务器你是哪个项目，即其 `callers` 中列出的值。使用已关联项目的 slug 也可以：
+
+```bash
+# The inbox, with callers: { dashboard: 'dashboard-prod' }
+cd inbox && vp dev --port 5174
+
+# The dashboard
+cd dashboard
+VOID_APP_INBOX_URL=http://localhost:5174 VOID_PROJECT=dashboard-prod VOID_DEV_ACCESS_EMAIL=dev@example.com vp dev
+```
+
+inbox 的开发服务器像生产环境一样按 `callers` 与 `allowApps` 检查调用，用户为 dashboard 的 `VOID_DEV_ACCESS_EMAIL`。这段代码只存在于开发服务器。
+
+要在部署中让某个应用保持未设置，使用未设置的变量：`INBOX_PROJECT` 未设置时，`apps: { inbox: { project: process.env.INBOX_PROJECT } }` 构建时不带目标。
+
+## 测试
+
+[`void/testing`](/docs/testing) 代替另一方。inbox 的测试中，`createTestApp()` 经构建后的 Worker 发送调用，因此 `callers`、`allowApps` 与 `appCallUsers` 都会生效：
+
+```ts title="inbox/test/notifications.test.ts"
+import { expect, test } from 'vitest';
+import { createTestApp } from 'void/testing';
+
+test('the dashboard reads the unread count', async () => {
+  await using inbox = await createTestApp();
+  const res = await inbox.fetch('/api/notifications/count', {
+    caller: { app: 'dashboard', person: { email: 'person@example.com' } },
+  });
+  expect(res.status).toBe(200);
+});
+```
+
+dashboard 的测试中，`createTestEnv()` 接收一个替身 inbox，`run()` 可以把代码作为来自其他应用的调用运行：
+
+```ts title="dashboard/test/badge.test.ts"
+import { expect, test } from 'vitest';
+import { callApp } from 'void/apps';
+import { createTestEnv } from 'void/testing';
+
+test('reads the badge from the inbox', async () => {
+  await using env = await createTestEnv({
+    apps: { inbox: () => Response.json({ unread: 3 }) },
+  });
+  const res = await env.run(() => callApp('inbox', '/api/notifications/count'));
+  expect(await res.json()).toEqual({ unread: 3 });
+});
+```
+
+`env.run(fn, { caller: { app: 'inbox', person } })` 使 `fn` 内部的 `getCaller()` 与 `getAccessIdentity()` 返回该调用方。替身返回带 `Void-App-Error` 头（携带 code）的响应时，`callApp()` 抛出对应的 `AppCallError`。
+
+对于 [Live 订阅](#live-订阅)，`testLiveApp()` 代替另一个应用的流。它在任意路径接受所有主题，其 `publish(topic, data)` 向该主题的每个订阅发送事件，并返回到达的订阅数：
+
+```ts title="inbox/test/presence.test.ts"
+import { expect, test } from 'vitest';
+import { callApp } from 'void/apps';
+import { createTestEnv, testLiveApp } from 'void/testing';
+
+test('a subscription to the dashboard receives presence', async () => {
+  const dashboard = testLiveApp();
+  await using env = await createTestEnv({ apps: { dashboard } });
+  await env.run(async () => {
+    const connectionId = 'test-connection-1';
+    await callApp('dashboard', `/live?connectionId=${connectionId}`);
+    await callApp('dashboard', '/live', {
+      method: 'POST',
+      body: JSON.stringify({
+        connectionId,
+        operations: [{ kind: 'subscribe', id: 'presence', topic: 'presence' }],
+      }),
+    });
+  });
+  expect(dashboard.publish('presence', { online: 3 })).toBe(1);
+});
+```
+
+dashboard 一侧用 `createTestApp().fetch('/live?connectionId=...', { caller: { app: 'inbox' } })` 测试，它经构建后的 Worker 打开一个应用订阅。
+
+## 原生 Cloudflare
+
+使用 `void deploy --platform cloudflare` 时，`apps` 中的 `project` 与 `callers` 中的值是 Worker 名称。构建会给 dashboard 一个到 inbox Worker 的服务绑定，inbox Worker 自行检查 `callers` 与 `allowApps`。用户是在 dashboard 请求上经 `cloudflareAccess()` 核验身份的那位。
+
+中间没有平台，因此 inbox 信任绑定上关于“哪个 Worker 在调用、指向哪个用户”的声明。账户上的任意 Worker 都可以做出该声明。在原生部署中，调用方与指向对象的可信度，等同于所有能向该 Cloudflare 账户部署 Worker 的人的可信度。
+
+## 限制
+
+- 指向用户的调用需要调用方具备 Access 身份，即项目处于[零信任](/docs/platform/administration/zero-trust)之后。
+- 预览部署不能调用其他应用，预览请求不带用户。
+- `allowApps` 从 `routes/` 下的路由文件读取，不从页面读取。
+- 框架应用（如 Astro、TanStack Start、SvelteKit）不能调用或被调用。设置了 `apps` 或 `callers` 的框架应用会在构建前部署失败。
+- 调用无法对其他应用打开 WebSocket。实时数据走 [Live 订阅](#live-订阅)，即服务端发送事件，以应用自身身份进行。
+- `createTestApp()` 不接收替身应用，因此测试无法把构建后 Worker 的中转指向 `testLiveApp()`。
+- inbox 改名后，dashboard 的调用会以 `unavailable` 失败，直到 dashboard 重新部署。
+- 如果 inbox 被删除，之后另一个账户注册了同名项目，dashboard 下一次部署会以 `app_call_project_changed` 失败，而不是调用那个项目。`callers` 中的项目同理。Void 会把名称与应用上次部署时对应的项目比较，包括回滚之后。部署在队列等待期间项目被删除或重建的，无论重建者是谁，都以同样方式失败。如果新项目就是你要找的，先从 `apps` 或 `callers` 移除条目、部署，再加回并重新部署。如果是你自己删除并重建了项目，部署照常继续。回滚会恢复到早期部署所使用的项目。
+- 条目的项目未设置的部署（例如空的 `INBOX_PROJECT` 变量）与移除条目的部署表现相同。其后的部署会接受当时拥有该名称的任意项目，包括其他账户注册的项目。

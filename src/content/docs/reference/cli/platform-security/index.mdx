@@ -15,13 +15,13 @@ void platform upgrade [id] --security-audits
 void platform repair [id] --security-audits
 ```
 
-安装时请使用带有安全审计所需 [Containers 权限](/docs/platform/installation/credentials)的 runtime token。扫描器安装完成后，再选择要扫描哪些项目。卸载会删除扫描器、容器应用、扫描副本与复制过来的扫描器镜像。
+安装时请使用带有安全审计所需 [Containers 权限](/docs/platform/installation/credentials#cloudflare-api-令牌)的 runtime token。扫描器安装完成后，再选择要扫描哪些项目。卸载会删除扫描器、容器应用、扫描副本与复制过来的扫描器镜像。
 
 然后检查账户并选择模式：
 
 ```sh
 void platform security probe
-void platform security policy <disabled|public|all> [--plan] [--yes]
+void platform security policy <disabled|public|all|selected> [--plan] [--yes]
 void platform security policy --project <project-id> <inherit|always|never> [--plan] [--yes]
 void platform security status
 ```
@@ -34,6 +34,13 @@ void platform security status
 void platform security policy --project <project-id> always
 ```
 
+要只扫描你选定的项目，请为每个项目设置 `always` 规则，并把模式设为 `selected`。其他项目（包括新项目）不会被扫描，除非开启了公开前扫描。静态或 SPA 站点永远不会被扫描，其规则也不能设为 `always`。
+
+```sh
+void platform security policy --project <project-id> always
+void platform security policy selected
+```
+
 `never` 规则会跳过部署扫描、重扫、sweep、backfill 与本地检查。[公开前扫描](/docs/platform/administration/security-audits#项目公开前扫描)仍然适用。项目规则在平台扫描模式开启时生效。用 `status` 查看覆盖情况，或用 `rescan` 立即扫描某个项目。
 
 ## 模型、限制与花费
@@ -41,7 +48,7 @@ void platform security policy --project <project-id> always
 ```sh
 void platform security models [--default <id>] [--block <id,...>] [--unblock <id,...>] [--accept-provider-notice] [--plan] [--yes]
 void platform security models --provider <openai|anthropic> (--key-stdin | --remove-key) [--plan] [--yes]
-void platform security limits [--concurrency <n>] [--scan-timeout <minutes>] [--scan-input-tokens <n>] [--scan-calls <n>] [--scan-usd <usd|auto>] [--plan] [--yes]
+void platform security limits [--concurrency <n>] [--scan-timeout <minutes>] [--scan-input-tokens <n>] [--scan-output-tokens <n>] [--scan-calls <n>] [--scan-usd <usd|auto>] [--plan] [--yes]
 void platform security budget [--platform-usd <n> | --platform-off] [--project-default-usd <n> | --project-caps <on|off>] [--plan] [--yes]
 void platform security budget --project <project-id> (--usd <n> | --clear) [--plan] [--yes]
 void platform security model <project-id> <model-id|--default> [--accept-provider-notice] [--plan] [--yes]
@@ -49,13 +56,14 @@ void platform security model <project-id> <model-id|--default> [--accept-provide
 
 **模型。** 选择第三方模型时，请用 `--accept-provider-notice` 接受提供方声明。要用你自己的 OpenAI 或 Anthropic 账户计费，请把密钥从密码管理器管道输入 `models --provider <name> --key-stdin --yes`。Void 会在一次测试调用成功后保存它。要改回原状，请用 `--remove-key`。见[使用自己的提供方密钥](/docs/platform/administration/security-audits#使用自己的提供方密钥)。
 
-| 扫描限制              | 控制什么                                                                                     |
-| --------------------- | -------------------------------------------------------------------------------------------- |
-| `--concurrency`       | 同时运行的扫描数。每个 Cloudflare 模型同时只运行一个。                                       |
-| `--scan-timeout`      | 每次扫描的分钟数：5–60（默认 60）。                                                          |
-| `--scan-input-tokens` | 每次扫描的输入 token 数，包含缓存的 token。                                                  |
-| `--scan-calls`        | 每次扫描的模型调用次数：10–500（默认 500）。                                                 |
-| `--scan-usd`          | [单次扫描花费上限](/docs/platform/administration/security-audits#消费额度)。用 `auto` 表示按模型计价。 |
+| 扫描限制               | 控制什么                                                                                               |
+| ---------------------- | ------------------------------------------------------------------------------------------------------ |
+| `--concurrency`        | 同时运行的扫描数。每个 Cloudflare 模型同时只运行一个。                                                 |
+| `--scan-timeout`       | 每次扫描的分钟数：5–60（默认 60）。                                                                    |
+| `--scan-input-tokens`  | 每次扫描的输入 token 数，包含缓存的 token：50,000–20,000,000（默认 10,000,000）。                      |
+| `--scan-output-tokens` | 每次扫描的输出 token 数：5,000–200,000（默认 120,000）。                                               |
+| `--scan-calls`         | 每次扫描的模型调用次数：10–500（默认 500）。                                                           |
+| `--scan-usd`           | [单次扫描花费上限](/docs/platform/administration/security-audits#消费额度)。用 `auto` 表示按模型计价。 |
 
 **预算。** 运行 `void platform security budget` 可以查看本月花费与额度。用 `--platform-usd` 开启平台额度，用 `--project-default-usd` 开启默认项目额度。用 `--project-caps off` 关闭默认额度。
 
@@ -81,13 +89,15 @@ void platform security cancel <scan-id> [--yes]
 
 要一起更新多个问题，请用逗号分隔它们的 ID。Void 会在应用变更之前检查每一个 ID。
 
-`rescan` 会完整审查线上部署，并在开始前显示所用模型与[花费上限](/docs/platform/administration/security-audits#消费额度)。加 `--client-assets` 可以从已部署的 source map 审查客户端代码。项目管理员可以用 `void project security scan` 运行同样的扫描。每月额度同样适用。
+`rescan` 审查线上部署，并在开始前显示所用模型与[花费上限](/docs/platform/administration/security-audits#消费额度)。加 `--client-assets` 可以审查浏览器 bundle 的原始源码。大型应用仍在分批审查时（尚未有成功扫描，或线上部署的扫描把文件留在了 backlog 中），不带 `--client-assets` 的 `rescan` 只审查下一批、最多 25 个文件。项目管理员可以用 `void project security scan` 运行同样的扫描。每月额度同样适用。
 
 用 `backfill --plan` 查看有多少已有部署需要首次扫描以及它们的花费上限总和。`backfill` 每次最多处理 50 个项目。如果平台已不再保存代码，它会报告该部署，并在该项目下一次部署时扫描。
 
-`sweeps on` 会按计划完整复查每个线上应用，比部署扫描更深入：某个项目已经 `--every-days` 天（7 到 90，默认 30）没有做过完整扫描时才会被 sweep。每小时只会启动少量 sweep，以便部署扫描继续推进。线上代码已不再保存的项目在重新部署之前不会被 sweep。sweeps 默认关闭；每次的花费都高于部署扫描，且每月额度同样适用。
+`sweeps on` 按计划对符合条件的线上应用做更深入的完整复查。`--every-days` 设为距上一次完整扫描的天数（7–90，默认 30）。每小时只启动少量 sweep。线上源码不可用时，项目要到下一次部署才重新符合条件。
 
-当基于第三方模型的扫描被拒绝、返回无法读取的输出或超时时，`fallback on` 会用 `@cf` 默认模型把该部署再扫描一次。这次扫描把代码留在 Cloudflare，并覆盖相同的变更。它绝不会从 `@cf` 模型切换到第三方模型。fallback 默认关闭；每次 fallback 扫描相当于多花一次扫描，且每月额度同样适用。
+sweeps 默认关闭。每次 sweep 比部署扫描花费更多，且计入每月额度。
+
+当基于第三方模型的扫描被拒绝、返回无法读取的输出或超时时，`fallback on` 会用默认 `@cf` 模型把这次扫描重试一次。这次复查在 Cloudflare 上覆盖相同的变更。从 `@cf` 模型开始的扫描不会切到第三方模型。fallback 默认关闭；这次额外扫描计入每月额度。
 
 ## 告警、摘要与 webhook
 
@@ -102,11 +112,11 @@ void platform security webhook <https-url|off> [--plan] [--yes]
 
 用 `webhook` 注册一个 HTTPS 端点，并保存 CLI 打印出的签名密钥。再次设置 URL 会轮换密钥。每个事件都带一个只含 ID 与计数的 JSON 请求体。即使平台邮件关闭，Void 也会投递 webhook。
 
-| 请求头             | 用途                                                                                 |
-| ------------------ | ------------------------------------------------------------------------------------ |
-| `X-Void-Event`     | 标识事件类型，例如 `security.findings`。                                             |
-| `X-Void-Delivery`  | 识别同一次投递的重试。                                                               |
-| `X-Void-Signature` | 用签名密钥对 `<t>.<body>` 计算 HMAC-SHA256，以校验 `t=<seconds>,v1=<hex>`。          |
+| 请求头             | 用途                                                                        |
+| ------------------ | --------------------------------------------------------------------------- |
+| `X-Void-Event`     | 标识事件类型，例如 `security.findings`。                                    |
+| `X-Void-Delivery`  | 识别同一次投递的重试。                                                      |
+| `X-Void-Signature` | 用签名密钥对 `<t>.<body>` 计算 HMAC-SHA256，以校验 `t=<seconds>,v1=<hex>`。 |
 
 请在 10 秒内返回 2xx 响应。投递失败时 Void 会重试两次。
 

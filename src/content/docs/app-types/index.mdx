@@ -40,11 +40,20 @@ Void 应用也可以使用 `output: 'static'` 在构建期预渲染所有页面�
 
 ## 元框架
 
-保留框架自己的路由与渲染。添加 `voidPlugin()` 以获得资源绑定、带类型的数据库查询、迁移与部署能力。请按照 [TanStack Start](/docs/frameworks/tanstack-start)、[React Router](/docs/frameworks/react-router)、[SvelteKit](/docs/frameworks/sveltekit)、[Nuxt](/docs/frameworks/nuxt)、[Analog](/docs/frameworks/analog) 或 [Astro](/docs/frameworks/astro) 的集成指南操作。背景任务、缓存与认证的支持情况见[功能支持](/docs/frameworks#能力与限制)。
+保留框架自己的路由与渲染。添加 `voidPlugin()` 以获得资源绑定、带类型的数据库查询、迁移与部署能力。请按照 [TanStack Start](/docs/frameworks/tanstack-start)、[React Router](/docs/frameworks/react-router)、[Solid start 模式](/docs/frameworks/solid-start)、[SvelteKit](/docs/frameworks/sveltekit)、[Nuxt](/docs/frameworks/nuxt)、[Analog](/docs/frameworks/analog) 或 [Astro](/docs/frameworks/astro) 的集成指南操作。背景任务、缓存与认证的支持情况见[功能支持](/docs/frameworks#能力与限制)。
 
 ## 预构建的静态站点
 
-用 `void deploy --dir <path>` 部署一个包含静态文件的目录。
+用 `void deploy --dir <path>` 部署一个包含静态文件的目录。把它指向构建产物（如 `dist`），或只存放站点文件的目录（如 `public/`）。`void deploy` 拒绝项目根目录——根目录会暴露源码与 `package.json`；同时拒绝任何包含项目本身的目录，或位于 `.void/deploy` 内的目录。如果站点的 `index.html` 在项目根目录下，请先把站点文件移入 `public/` 这类目录。
+
+Void 会发布目录中的所有文件，但以下除外：
+
+- `.git`、`.env*`（含 `.envrc`）、`.dev.vars` 与 `.dev.vars.*`、`.npmrc`、`.yarnrc` 与 `.yarnrc.yml`，处于任意深度。它们保存项目历史或凭据，因此无论应用类型如何，都不会被部署上传。
+- `.DS_Store` 文件。
+- 目录顶层的 `_headers` 与 `_redirects`，Void 会把它们作为 [header 规则](/docs/edge/headers) 与 [redirect 规则](/docs/edge/redirects)读取，而不是直接服务。
+- `.assetsignore` 本身。其他要排除的文件在其中用 `.gitignore` 语法列出；其中的 `!` 模式无法把上面的私有文件重新纳入。
+
+目录中的符号链接会阻止部署，因为它可能指向目录之外的文件。
 
 - **SPA**（客户端单页应用）：对于没有对应文件的路径返回 `index.html` 且状态为 200，因此客户端路由开箱即用。在 Void 平台上，带哈希的资源目录（`/assets/`）下的缺失文件则返回 404。当 `vite` 是依赖且不存在后端文件时会被识别。
 - **静态站点**（VitePress、Docusaurus 等静态站点生成器，或任何预构建目录）：为每个页面产出独立的 HTML 文件。当已知的 SSG 是依赖，或使用 `--dir` 参数时会被识别。
@@ -88,23 +97,33 @@ export default defineConfig({
 
 Worker 会处理未匹配的请求。把 `routing.notFound` 设为生成器的 404 页面：
 
-```json title="void.config.json"
-{ "routing": { "notFound": "404-page" } }
+```ts title="void.config.ts"
+import { defineConfig } from 'void/config';
+
+export default defineConfig({ routing: { notFound: '404-page' } });
 ```
 
-如果只想部署静态产物，设置 `"inference": { "appType": "static" }`。
+如果只想部署静态产物，设置：
+
+```ts title="void.config.ts"
+import { defineConfig } from 'void/config';
+
+export default defineConfig({ inference: { appType: 'static' } });
+```
 
 ## 显式配置
 
 要锁定应用类型并跳过自动检测，在 `void.config.ts` 中设置：
 
-```json title="void.config.json"
-{
-  "inference": {
-    "appType": "static",
-    "outputDir": ".vitepress/dist"
-  }
-}
+```ts title="void.config.ts"
+import { defineConfig } from 'void/config';
+
+export default defineConfig({
+  inference: {
+    appType: 'static',
+    outputDir: '.vitepress/dist',
+  },
+});
 ```
 
 <ApiTable

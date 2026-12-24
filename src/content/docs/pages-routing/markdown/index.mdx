@@ -220,6 +220,8 @@ interface MdPage {
 }
 ```
 
+每个标题的 `slug` 就是渲染页面上其锚点的 `id`，包括[自定义 id](#属性)（如 `{#my-id}`）。用 `` `${page.path}#${heading.slug}` `` 链接到某个标题。
+
 数组按路径排序；开发环境中 `.md` 文件新增、删除或修改时，它会随 HMR 更新。
 
 ## 默认 CSS 主题
@@ -382,6 +384,26 @@ const b = 2;
 
 用 `:line-numbers=5` 从指定数字开始编号。
 
+### 代码组
+
+用 `code-group` 容器把代码块显示为标签页。在语言之后用方括号写上每个标签的标题：
+
+````md
+::: code-group
+
+```sh [npm]
+npm install @void/md
+```
+
+```sh [pnpm]
+pnpm add @void/md
+```
+
+:::
+````
+
+没有标题的代码块以语言作为标签标题。第一个标签默认选中。两种[默认主题](#默认-css-主题)下，都可以点击标签或用方向键切换示例，无需 JavaScript。
+
 ### Emoji
 
 短代码会转换为 Unicode：`:tada:` 变成 🎉，`:rocket:` 变成 🚀。
@@ -436,7 +458,7 @@ voidMarkdown({
 
 `shiki.themes` 选项已废弃，请改用 `themes`。
 
-面向翻译站点时，把 `copyLabel` 设为站点语言的文案，例如中文站可设为 `'复制代码'`。
+面向其他语言的站点时，把 `copyLabel` 设为站点语言的文案，例如 `'复制代码'`。
 
 ## 搭建侧边栏
 

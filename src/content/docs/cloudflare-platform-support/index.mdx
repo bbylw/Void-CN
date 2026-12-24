@@ -1,0 +1,171 @@
+---
+title: Void 平台上的 Cloudflare 配置键
+description: 说明 void.config.ts 中哪些 cloudflare 配置键可在 Void 平台上生效，其余配置键会如何处理。
+---
+
+`void deploy --platform cloudflare` 会把 `void.config.ts` 中每个 [`cloudflare`](/docs/config#cloudflare) 配置键传递给你的 Worker。Void 平台把你的应用作为众多项目之一运行在自己的 Cloudflare 账户中，因此只认下列配置键；它会跳过不改变代码所接收内容的键，例如 `routes`。当配置设置了平台无法兑现的键时，`void deploy` 会在构建前停下来并指出该键。
+
+对于已有的 Worker 或 Secrets Store 条目，自托管平台管理员可以[授予项目绑定](/docs/platform/administration/operations)。应用在 `c.env` 中收到已批准的名称。请把 `services` 与 `secrets_store_secrets` 排除在其 Cloudflare 配置之外。
+
+## 部署何时会停下来
+
+假设你的配置向合作方 API 出示客户端证书，并把 Worker 放在单个区域：
+
+```ts
+// void.config.ts
+import { defineConfig } from 'void/config';
+
+export default defineConfig({
+  cloudflare: {
+    mtls_certificates: [{ binding: 'PARTNER', certificate_id: 'your-certificate-id' }],
+    placement: { region: 'aws:us-east-1' },
+  },
+});
+```
+
+部署到 Void 平台时，`void deploy` 停下来并输出：
+
+```txt
+Void platforms don't support cloudflare.mtls_certificates, cloudflare.placement.region, cloudflare.placement without mode in void.config.ts. These settings work with `void deploy --platform cloudflare`. Remove them to deploy to a Void platform.
+See https://void.cloud/reference/cloudflare-platform-support for each key.
+```
+
+使用 Smart Placement，即 `placement: { mode: 'smart' }`，两种目标都可用。`mtls_certificates` 仅在直连 Cloudflare 部署时可用。请用 `--platform cloudflare` 部署、移除该项，或[仅为直连部署设置](#同时部署到两种目标)。
+
+对于 Void 为本地开发写入、而应用已不再使用的条目，部署不会停下来。这些是 `DB`、`KV`、`STORAGE` 绑定（除非 [`inference.bindings`](/docs/config#inferencebindings) 关闭了这一类绑定）、由 Void 的 WebSocket 与实时迁移添加的 Durable Objects，以及 `__VOID_*` 变量。`void deploy` 会跳过它们，并打印说明名称的提示。
+
+## 同时部署到两种目标
+
+设为 `undefined` 的键会被跳过，因此配置可以只为直连部署设置某个键。Void 不会告知 `void.config.ts` 将要部署到哪里，所以使用你自己的变量：
+
+```ts
+// void.config.ts
+import { defineConfig } from 'void/config';
+
+const direct = process.env.DEPLOY_TARGET === 'cloudflare';
+
+export default defineConfig({
+  cloudflare: {
+    mtls_certificates: direct
+      ? [{ binding: 'PARTNER', certificate_id: 'your-certificate-id' }]
+      : undefined,
+  },
+});
+```
+
+```bash
+DEPLOY_TARGET=cloudflare void deploy --platform cloudflare
+```
+
+在平台上该绑定为 undefined，因此使用前先检查 `env.PARTNER`。
+
+## 状态
+
+- **支持**：部署接受该设置。备注会说明平台是否只兑现部分字段，或直接忽略该项。
+- **经代理**：平台把该名称绑定到自己的代理，代理计量用量并隔离各项目。
+- **按项目开通**：平台为你的项目开通一个此类资源，名称由 Void 推断；备注另有说明时，为你声明的每个绑定各开通一个。其他条目会在应用打包后使部署停下来。
+- **仅原生部署**：在平台上被忽略。这些键不改变代码所接收的内容，因此应用可以为 `--platform cloudflare` 保留它们。`void deploy` 会打印平台对应的做法，例如用 `void domain add` 替代 `routes`。
+- **拒绝**：`void deploy` 在构建前停下来。受支持键未列出的字段（如 `placement.region`）或不接受的值（如 `placement.mode: 'targeted'`）同样会拒绝。对于 Void 在每个目标上都会设置的键（如 `build`），报错信息会说明直连部署也会忽略它们。
+
+未列出的键一律被拒绝。
+
+## 配置键
+
+| 配置键                         | 在 Void 平台上 | 备注                                                                                                                                                                                     |
+| ------------------------------ | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `$schema`                      | 支持           | 仅供编辑器工具使用。                                                                                                                                                                     |
+| `access`                       | 拒绝           |                                                                                                                                                                                          |
+| `account_id`                   | 仅原生部署     | Void 平台部署到自己的账户。                                                                                                                                                              |
+| `addresses`                    | 拒绝           |                                                                                                                                                                                          |
+| `agent_memory`                 | 拒绝           |                                                                                                                                                                                          |
+| `ai`                           | 经代理         | 平台启用 AI 时，绑定到平台的 Workers AI 代理，该代理共享 [`void/ai`](/docs/ai) 配额。`run()`、`models()` 与 `toMarkdown()` 可用；平台启用 [Web Search](/docs/ai) 后 `websearch()` 可用。 |
+| `ai_search`                    | 拒绝           | 它绑定的索引必须已存在。请改用 `ai_search_namespaces`。                                                                                                                                  |
+| `ai_search_namespaces`         | 按项目开通     | 平台启用 AI Search 时开通一个绑定，指向项目自己的命名空间；平台忽略 `namespace`。参见 [AI Search](/docs/ai-search)。                                                                     |
+| `alias`                        | 拒绝           | Void 自行构建 Worker，此项对任何部署都无效。                                                                                                                                             |
+| `analytics`                    | 拒绝           |                                                                                                                                                                                          |
+| `analytics_engine_datasets`    | 按项目开通     | 平台启用 Analytics Engine 时开通项目自己的数据集。应用可写入但不可读取。参见 [Analytics Engine](/docs/analytics-engine)。                                                                |
+| `artifacts`                    | 按项目开通     | 平台启用 Artifacts 时，每个绑定获得项目自己的 Artifacts 命名空间，平台忽略 `namespace`。参见 [Artifacts](/docs/artifacts)。                                                              |
+| `assets`                       | 仅原生部署     | 平台自行提供静态资源，并设置 `run_worker_first`；因此设置该字段会让所有应用类型（包括框架应用）的部署停下来。在 void.config.ts 中通过 `routing` 配置资源服务。                           |
+| `base_dir`                     | 拒绝           | Void 自行构建 Worker，此项对任何部署都无效。                                                                                                                                             |
+| `browser`                      | 经代理         | 绑定到平台的 Browser Run 代理。参见 [图像生成](/docs/image-generation)。                                                                                                                 |
+| `build`                        | 拒绝           | Void 自行构建 Worker，此项对任何部署都无效。                                                                                                                                             |
+| `cache`                        | 拒绝           |                                                                                                                                                                                          |
+| `cloudchamber`                 | 拒绝           |                                                                                                                                                                                          |
+| `compatibility_date`           | 支持           |                                                                                                                                                                                          |
+| `compatibility_flags`          | 支持           |                                                                                                                                                                                          |
+| `compliance_region`            | 拒绝           |                                                                                                                                                                                          |
+| `connect`                      | 拒绝           |                                                                                                                                                                                          |
+| `containers`                   | 按项目开通     | 仅 [沙箱](/docs/sandboxes) 容器；其他容器被拒绝。                                                                                                                                        |
+| `d1_databases`                 | 按项目开通     | 仅 Void 推断出的 D1 绑定：`DB`，或 [`inference.bindings`](/docs/config#inferencebindings) 中的名称。                                                                                     |
+| `data_blobs`                   | 拒绝           |                                                                                                                                                                                          |
+| `define`                       | 拒绝           | Void 自行构建 Worker，此项对任何部署都无效。                                                                                                                                             |
+| `dependencies_instrumentation` | 拒绝           |                                                                                                                                                                                          |
+| `dev`                          | 支持           | 仅供本地开发。                                                                                                                                                                           |
+| `dispatch_namespaces`          | 拒绝           |                                                                                                                                                                                          |
+| `durable_objects`              | 按项目开通     | 仅 `durable-objects/` 中的类、WebSocket 路由、实时更新与沙箱。                                                                                                                           |
+| `env`                          | 拒绝           |                                                                                                                                                                                          |
+| `exports`                      | 支持           |                                                                                                                                                                                          |
+| `federated_credentials`        | 拒绝           |                                                                                                                                                                                          |
+| `find_additional_modules`      | 拒绝           | Void 自行构建 Worker，此项对任何部署都无效。                                                                                                                                             |
+| `first_party_worker`           | 拒绝           |                                                                                                                                                                                          |
+| `flagship`                     | 拒绝           | 请使用 [`void/flags`](/docs/flags)。                                                                                                                                                     |
+| `hyperdrive`                   | 按项目开通     | 仅 `HYPERDRIVE`，用于 [PostgreSQL 与 MySQL 应用](/docs/database)。                                                                                                                       |
+| `images`                       | 经代理         | 绑定到平台的 Images 代理。参见 [Images](/docs/images)。                                                                                                                                  |
+| `jsx_factory`                  | 拒绝           | Void 自行构建 Worker，此项对任何部署都无效。                                                                                                                                             |
+| `jsx_fragment`                 | 拒绝           | Void 自行构建 Worker，此项对任何部署都无效。                                                                                                                                             |
+| `k2`                           | 拒绝           |                                                                                                                                                                                          |
+| `keep_names`                   | 拒绝           |                                                                                                                                                                                          |
+| `keep_vars`                    | 拒绝           |                                                                                                                                                                                          |
+| `kv_namespaces`                | 按项目开通     | 仅 Void 推断出的 KV 绑定：`KV`，或 [`inference.bindings`](/docs/config#inferencebindings) 中的名称。                                                                                     |
+| `limits`                       | 支持           | `cpu_ms` 的作用方式与 [`worker.limits`](/docs/config#worker) 相同。若部署请求的 `cpu_ms` 或 `subrequests` 超出平台套餐允许范围，将被拒绝。                                               |
+| `logfwdr`                      | 拒绝           |                                                                                                                                                                                          |
+| `logpush`                      | 拒绝           |                                                                                                                                                                                          |
+| `main`                         | 支持           |                                                                                                                                                                                          |
+| `media`                        | 支持           | 平台启用 Media Transformations 时可用。参见 [视频](/docs/video)。                                                                                                                        |
+| `migrations`                   | 按项目开通     | 平台为其提供的 Durable Objects 编写迁移。                                                                                                                                                |
+| `minify`                       | 拒绝           | Void 自行构建 Worker，此项对任何部署都无效。                                                                                                                                             |
+| `mtls_certificates`            | 拒绝           |                                                                                                                                                                                          |
+| `name`                         | 支持           |                                                                                                                                                                                          |
+| `no_bundle`                    | 拒绝           | Void 自行构建 Worker，此项对任何部署都无效。                                                                                                                                             |
+| `observability`                | 仅原生部署     | 平台保留每个项目的日志。用 `void project logs` 读取。                                                                                                                                    |
+| `oidc_tokens`                  | 拒绝           |                                                                                                                                                                                          |
+| `otlp`                         | 拒绝           |                                                                                                                                                                                          |
+| `pages_build_output_dir`       | 拒绝           |                                                                                                                                                                                          |
+| `pipelines`                    | 拒绝           |                                                                                                                                                                                          |
+| `placement`                    | 支持           | 仅 Smart Placement：`mode`（`smart` 或 `off`）与 `hint`。                                                                                                                                |
+| `preserve_file_names`          | 拒绝           | Void 自行构建 Worker，此项对任何部署都无效。                                                                                                                                             |
+| `preview_urls`                 | 仅原生部署     | 平台为每个项目提供自己的 URL。                                                                                                                                                           |
+| `previews`                     | 仅原生部署     | Void 平台不创建 Cloudflare Previews。                                                                                                                                                    |
+| `python_modules`               | 拒绝           | Void 自行构建 Worker，此项对任何部署都无效。                                                                                                                                             |
+| `queues`                       | 拒绝           | 在 [`queues/`](/docs/queues) 中定义消费者。                                                                                                                                              |
+| `r2_buckets`                   | 按项目开通     | 仅 Void 推断出的 R2 绑定：`STORAGE`，或 [`inference.bindings`](/docs/config#inferencebindings) 中的名称。                                                                                |
+| `ratelimits`                   | 支持           | 平台把各项目的计数相互隔离，因此 `namespace_id` 对项目私有。参见 [速率限制](/docs/rate-limiting)。                                                                                       |
+| `realtimekit`                  | 拒绝           |                                                                                                                                                                                          |
+| `route`                        | 仅原生部署     | 用 `void domain add` 添加域名。                                                                                                                                                          |
+| `routes`                       | 仅原生部署     | 用 `void domain add` 添加域名。                                                                                                                                                          |
+| `rules`                        | 拒绝           | Void 自行构建 Worker，此项对任何部署都无效。                                                                                                                                             |
+| `secrets`                      | 拒绝           | 使用 [`void secrets`](/docs/reference/cli/secrets)。                                                                                                                                     |
+| `secrets_store_secrets`        | 拒绝           |                                                                                                                                                                                          |
+| `send_email`                   | 拒绝           | Void 平台暂不支持。请用 [`void/email`](/docs/email) 发送邮件。                                                                                                                           |
+| `send_metrics`                 | 拒绝           |                                                                                                                                                                                          |
+| `services`                     | 拒绝           |                                                                                                                                                                                          |
+| `site`                         | 拒绝           | Void 自行构建 Worker，此项对任何部署都无效。                                                                                                                                             |
+| `stream`                       | 拒绝           |                                                                                                                                                                                          |
+| `streaming_tail_consumers`     | 拒绝           |                                                                                                                                                                                          |
+| `tail_consumers`               | 拒绝           |                                                                                                                                                                                          |
+| `text_blobs`                   | 拒绝           |                                                                                                                                                                                          |
+| `triggers`                     | 拒绝           | 在 [`crons/`](/docs/jobs) 中定义调度。                                                                                                                                                   |
+| `tsconfig`                     | 拒绝           | Void 自行构建 Worker，此项对任何部署都无效。                                                                                                                                             |
+| `unsafe`                       | 拒绝           |                                                                                                                                                                                          |
+| `unsafe_hello_world`           | 拒绝           |                                                                                                                                                                                          |
+| `upload_source_maps`           | 仅原生部署     | Void 平台不上传 source map。                                                                                                                                                             |
+| `vars`                         | 支持           | 字符串值，与 [`worker.vars`](/docs/config#worker) 合并。部署会跳过 Void 为本地开发写入的 `__VOID_*` 变量。                                                                               |
+| `vectorize`                    | 拒绝           |                                                                                                                                                                                          |
+| `version_metadata`             | 支持           |                                                                                                                                                                                          |
+| `vpc_networks`                 | 拒绝           |                                                                                                                                                                                          |
+| `vpc_services`                 | 拒绝           |                                                                                                                                                                                          |
+| `wasm_modules`                 | 拒绝           |                                                                                                                                                                                          |
+| `websearch`                    | 拒绝           |                                                                                                                                                                                          |
+| `worker_loaders`               | 支持           | 平台启用动态 Worker 时可用。参见 [动态 Worker](/docs/dynamic-workers)。                                                                                                                  |
+| `workers_dev`                  | 仅原生部署     | 平台为每个项目提供自己的 URL。                                                                                                                                                           |
+| `workflows`                    | 支持           | 仅 [`workflows/`](/docs/workflows) 中定义的 Workflow。                                                                                                                                   |

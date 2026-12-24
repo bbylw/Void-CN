@@ -82,7 +82,7 @@ Secret 命令在上传前会用 `env.ts` 校验取值。生产值会被加密，
 
 带客户端前缀的 key 会被 secret 命令拒绝。请把本地开发凭据与 `VITE_*` 值排除在生产密钥文件之外。
 
-`void deploy` 要求每个必填的服务端 key 在远端都存在。它绝不会上传 `.env` 中的值。
+`void deploy` 要求每个必填的服务端 key 在远端都存在。它会在开通资源或构建应用之前检查一次，再在构建之后、应用迁移或上传 Worker 之前再次检查。在 Void 平台上，第二次检查会重新读取 `env.ts` 及其全部导入，因此由构建生成取值、或在构建后才变为必填的 key 也能被覆盖。直接部署到 Cloudflare 时，只检查构建之前就已要求存在的 key。`output: 'static'` 的应用只进行第二次检查，且要等 Void 确认其需要 Worker 之后才执行。部署绝不会上传 `.env` 中的值。
 
 直接部署到 Cloudflare 时使用同样的 secret 命令。Schema 中声明的服务端值必须是 Worker secret，而不是明文变量。
 

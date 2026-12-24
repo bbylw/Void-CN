@@ -27,6 +27,93 @@ void platform user delete <user-id> --timeout 600 --plan
 
 如果请求超时或连接中断，部分工作可能已经完成。重试之前，请先检查受影响的对象与 `system events`。Void 在能给出时会报告部分完成的结果，但不会自动重复执行改动。
 
+## 项目绑定
+
+在自托管平台上，可以让一个生产项目访问已有的 Worker 或 [Secrets Store 条目](https://developers.cloudflare.com/secrets-store/integrations/workers/)。绑定默认关闭。账户 operator 批准资源，再由平台管理员决定哪些项目可以使用每个资源。凡是能向项目部署生产代码的人，都可以使用该项目的授权。预览环境永远拿不到绑定。
+
+### 批准一项服务
+
+假设团队有一个名为 `repository-bridge` 的 Worker，用于列出存储库。只给该 Worker 所需的最小权限，并让它校验每个请求的方法、路径与输入。请求由应用控制。对于其他账户中的服务，在平台账户中部署一个桥接 Worker，由它代为调用该服务；桥接可以把凭据保留在私有侧。
+
+在管理平台的机器上，把下面内容保存为 `bindings.json`：
+
+```json
+[{ "name": "repositories", "service": "repository-bridge" }]
+```
+
+预览改动并应用到你的安装：
+
+```sh
+void platform upgrade <installation> --bindings bindings.json --plan
+void platform upgrade <installation> --bindings bindings.json
+```
+
+该文件会整体替换已批准列表。之后的升级省略 `--bindings` 即可保留现有列表。用 `[]` 移除全部资源。改名或改目标会生成新 ID；授予替代资源之前先移除旧授权。在把 Worker 名或 secret 名复用于不同用途之前，先撤销相关授权。
+
+### 授权项目访问
+
+在管理后台打开 **Project bindings**，启用绑定。搜索项目，选择 **repositories**，输入 `REPOSITORIES` 作为绑定名，选择 **Grant access**。
+
+在[管理员会话](/docs/reference/cli/auth)中，使用 `bindings list` 返回的资源 ID 与 `project list` 返回的项目 ID：
+
+```sh
+void platform bindings enable
+void platform bindings list
+void platform project list
+void platform bindings grant <resourceId> <projectId> REPOSITORIES
+```
+
+重新部署应用。绑定会出现在下一次生产 Worker 部署上。应用配置中不要写 `cloudflare.services`。在 tsconfig 包含的文件里为绑定补充 TypeScript 类型：
+
+```ts
+// bindings.d.ts
+import type {} from 'void';
+
+declare module 'void' {
+  interface CloudBindings {
+    REPOSITORIES: Pick<Fetcher, 'fetch'>;
+  }
+}
+```
+
+在服务端处理函数中调用该服务：
+
+```ts
+// api/repositories.ts
+import { defineHandler } from 'void';
+
+export const GET = defineHandler((c) =>
+  c.env.REPOSITORIES.fetch('https://bridge.internal/repositories'),
+);
+```
+
+平台每次调用都会在数据库中检查授权。服务只支持 `fetch()`；平台不会代应用转发任意 RPC 方法，也不会代应用跟随重定向。
+
+### 授予 secret
+
+只有在应用可以读取并复制 secret 值时才授予它；否则把它保留在服务侧。要随服务一并批准 secret，把示例 store ID 与 secret 名替换为平台账户中已有的 Workers 作用域条目：
+
+```json
+[
+  { "name": "repositories", "service": "repository-bridge" },
+  { "name": "gateway", "storeId": "0123456789abcdef0123456789abcdef", "secretName": "GATEWAY_KEY" }
+]
+```
+
+再次运行升级，把 **gateway** 以 `GATEWAY` 为名授予，然后重新部署。在 `CloudBindings` 中加入 `GATEWAY: { get(): Promise<string> }`。服务端用 `await c.env.GATEWAY.get()` 读取值。secret 值不要写进文件、日志或响应。
+
+### 撤销访问
+
+在某条授权旁选择 **Revoke**，或使用 `void platform bindings list` 给出的 ID：
+
+```sh
+void platform bindings revoke <grantId>
+```
+
+撤销会在每次部署上拦截下一次调用，包括回滚后的部署。它无法取消已受理的工作，也无法抹除应用已读取的 secret。必要时轮换该 secret。转移所有权会终止访问。新的授权需要一次新的部署。
+
+`void platform bindings disable` 撤销全部授权。再次启用绑定时从零开始。平台最多支持 64 个已批准资源与 512 条授权。移除废弃授权以释放额度。
+
 ## 跟踪日志
 
 要排查某个部署，先找到它的 ID，再跟踪它的运行时日志：
@@ -39,6 +126,8 @@ void platform deployment logs <deployment-id> --since 10m --follow
 运行时日志包含应用消息、异常与 HTTP 状态码。不带 `--follow` 时，命令读取一页历史日志。`--since` 可以指定时长、ISO 日期或毫秒时间戳。
 
 日志可能在请求结束之后才可读取。跟踪模式会回看五分钟的区间，以补上延迟写入的记录又不会重复输出。延迟超过这个区间的记录，可能需要之后再做一次历史查询。
+
+以 "The deployment ran out of time…" 或 "reached its time limit…" 失败的部署，会保留线上部署继续提供服务。每次部署有 10 分钟完成 Worker 上传及其之前的步骤。如果应用有 WebSocket 路由、`void/live` 流或自有 Durable Object 类，这些类会在之后 3.5 分钟的截止时间前迁移到新版本，每次最多四个。每一组迁移都保留剩余时间的一半，以便部署失败时撤回；因此即使 Worker 上传用满 10 分钟，最多仍可放下四个类。若类迁移之后部署失败，它们会返回线上版本，WebSocket 房间可能短暂运行过失败版本并把数据保存在其中。消息会指明超时的步骤。重新部署即可。如果再次在同一指定步骤失败，说明应用的 Worker 包太大、无法及时上传：减少服务端模块数量，例如各自独立成块的语法文法或图标集。
 
 构建日志使用构建的 ID：
 
@@ -69,6 +158,54 @@ void platform system health
 
 备份与恢复见[灾难恢复准备](/docs/platform/installation/maintenance)。
 
+## 出站网络策略
+
+默认情况下，项目代码可以向任意主机发送 `fetch()` 请求。如果公司内任何人都可以发布，你可以阻止项目访问内部主机名或地址段。用拒绝列表开启出站网络策略：
+
+```sh
+void platform upgrade --outbound-deny intranet.example.com,10.0.0.0/8 --plan
+void platform upgrade --outbound-deny intranet.example.com,10.0.0.0/8 --yes
+```
+
+预览会显示 `Outbound policy: On, denying intranet.example.com, 10.0.0.0/8`。升级之后，项目的 `fetch('https://wiki.intranet.example.com/')` 会得到 `403` 响应，请求不会离开平台。发往其他主机的请求照常放行。
+
+每条条目为以下之一：
+
+- 主机名，同时覆盖其子域名，例如 `intranet.example.com`
+- IP 地址，例如 `192.0.2.10`
+- CIDR 段，例如 `10.0.0.0/8` 或 `fd00::/8`
+
+地址与段只匹配直接以 IP 地址命名的 URL，例如 `http://10.1.2.3/`。解析到被拒绝地址的主机名不会被拦截，因此内部主机名也要一并列入。
+
+即使列表为空，策略也始终拒绝平台自身的 API、代理与后台主机名，包括其 workers.dev 主机名。用 `--outbound on` 可以只开启这一项。
+
+`--outbound-deny` 会整体替换列表。其他升级保留当前设置。清空条目传入空列表；关闭策略用 `--outbound off`：
+
+```sh
+void platform upgrade --outbound-deny "" --yes
+void platform upgrade --outbound off --yes
+```
+
+策略开启期间：
+
+- 项目的每个 `fetch()` 子请求都会在平台账户上多运行一次 Worker 请求，因此子请求密集的项目成本更高。
+- 项目不能用 `connect()` 打开 TCP 套接字，直连的数据库驱动会失败。[Hyperdrive](https://developers.cloudflare.com/hyperdrive/) 绑定照常工作。
+- KV、R2、D1、Queues、AI 等绑定不是子请求，策略不适用于它们。
+- 项目自有 Durable Object 类内部发起的 `fetch()` 调用不被检查。
+- [动态 Worker](/docs/dynamic-workers) 发起的 `fetch()` 调用与项目自身请求同等检查。
+- 沙箱无法访问互联网。见[沙箱](#沙箱)。
+- `void platform rollback` 会拒绝不支持该策略的运行时。先运行 `void platform upgrade --outbound off`。
+
+### 沙箱
+
+拒绝列表无法作用于容器内部，因此策略改为关闭沙箱的互联网访问：
+
+- 以 `enableInternet: true` 启动的沙箱会被拒绝。应用的沙箱调用以 `SandboxUnavailableError` 拒绝："Sandbox internet access is off on this Void platform. Start the Sandbox without enableInternet."
+- 在平台强制该策略之前部署的应用，其沙箱在项目重新部署之前会被拒绝。应用侧看到 "Managed Sandbox is unavailable"，`void project status` 会提示项目所有者重新部署。
+- 升级到强制该策略的平台时，已在运行的沙箱会在约 30 秒内停止。
+
+策略开启期间，每次升级的预览都会重复说明这些内容。升级后请提醒有沙箱的项目所有者重新部署。`void platform status --check` 不会列出受影响的项目。
+
 ## 编写脚本
 
 加上 `--json`，让其他程序读取命令结果：
@@ -93,6 +230,8 @@ void platform system health --json
 unset VOID_OPERATOR_TOKEN
 ```
 
-换取令牌时请关闭 shell trace，两个令牌都不要写进日志或明文文件。完整的 API 登录会话 30 天后过期，也可能更早被撤销；请通过正常的认证登录流程续期，并更新受保护的 CI secret。运行超过一小时的 job，必须在其完整 API 会话仍然有效时重复换取。过期的 operator 令牌无法自我刷新，Void 也不为管理员自动化签发永久服务令牌。
+管理员的 `VOID_TOKEN` 在 CI 中是完整的管理员凭据。不要把它放进部署流水线；流水线应改用[项目部署令牌](/docs/platform/installation/first-deployment)。
+
+换取令牌时请关闭 shell trace，两个令牌都不要写进日志或明文文件。完整的 API 登录会话在平台的[会话时长](/docs/platform/administration/access#会话时长)之后过期，也可能更早被撤销；请通过正常的认证登录流程续期，并更新受保护的 CI secret。运行超过一小时的 job，必须在其完整 API 会话仍然有效时重复换取。过期的 operator 令牌无法自我刷新，Void 也不为管理员自动化签发永久服务令牌。
 
 `auth login --token-stdin` 执行同样的提权，并把换取到的一小时 operator 令牌存入系统钥匙串供交互使用。完整命令语法见 [operator 认证](/docs/reference/cli/platform)。

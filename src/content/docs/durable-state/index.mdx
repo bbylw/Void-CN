@@ -114,11 +114,45 @@ export const Counter = defineDurableState({
 export default Counter;
 ```
 
-状态迁移会更新你保存的值。Cloudflare 独立的类迁移则由 Void 在 `void.lock.json` 中管理。
+状态迁移会更新每个对象中存储的值。新增、重命名或删除一个 Durable Object 类，需要单独的 Cloudflare 迁移。
 
-<Callout type="warn" title="不要删除或重排类迁移">
-  直接部署到 Cloudflare 时，不要在部署后删除或重排 `void.lock.json` 中生成的 Durable Object 迁移。对于已有 Worker 上的类新增、重命名或删除，请检查迁移并运行 `void deploy --platform cloudflare --atomic`。如果这个 Worker 每次部署都需要原子发布，在 `void.config.ts` 中设置 `deploy: { cloudflare: { mode: 'atomic' } }`。
-</Callout>
+## 部署类迁移
+
+直连 Cloudflare 部署时，Void 把生成的类迁移记录在 `void.lock.json` 中。保持已部署迁移的原始顺序。删除一个类会永久删除它存储的数据。
+
+如果 Void 要求在已有 Worker 上做原子部署，请检查待处理的迁移。新版本会在 Void 检查就绪之前就接收流量，且无法跨过这次迁移回滚。
+
+不要在配置中设置 `cloudflare.durable_objects.code_update_strategy`。如果你设置了它，Void 会给出提示并使用 [Cloudflare 默认策略](https://developers.cloudflare.com/durable-objects/deployments/durable-objects-code-updates/)。活动对象最多可以继续运行旧代码五分钟。
+
+用一次性原子部署执行这次迁移：
+
+```sh
+void deploy --platform cloudflare --atomic
+```
+
+下一次分阶段部署省略 `--atomic`。Void 会再次应用你配置的策略。
+
+## 向活动对象推送更新
+
+对于直连 Cloudflare 的分阶段部署，你可以让活动对象在切换到新代码之前先完成手头的工作。例如一个主持通话的聊天室可以继续运行最长一小时。
+
+```ts
+// void.config.ts
+import { defineConfig } from 'void/config';
+
+export default defineConfig({
+  cloudflare: {
+    durable_objects: {
+      bindings: [],
+      code_update_strategy: { mode: 'deferred', max_delay: 3600 },
+    },
+  },
+});
+```
+
+数组中保留已有的绑定，Void 会补上推断出的绑定。流量切换时，该策略作用于 Worker 中的所有 Durable Objects。用 `mode: 'immediate'` 可以立即重置活动对象。省略策略则保持 Cloudflare 默认。
+
+Cloudflare 在单独的部署请求上接受该策略。当 Void 在上传请求中发布版本时（包括[原子部署](#部署类迁移)以及部分首次部署），它会跳过该设置并给出提示。Void 平台不支持这个设置。
 
 ## 重命名文件同时保留状态
 
@@ -164,8 +198,9 @@ export default Counter;
 在 Void 平台上，每个类在多次部署与回滚之间都会保留存储。回滚会恢复类的代码并保留当前存储的数据。删除一个定义会让该类变为非活动状态；用相同的资源名再次添加它即可重新访问其数据。删除项目会删除它的 Durable Object 存储。
 
 <Callout type="warn" title="限制">
-  一个项目最多支持 32
-  个互不相同的自定义类，包含那些已删除但仍保留存储的类。请保持资源名与实例名稳定以保留数据。升级较旧的
+  一个项目最多支持 32 个 Durable Object 类。每个 [WebSocket 路由](/docs/websockets)
+  计为一个，[`void/live`](/docs/live)
+  也是一个。已删除的类同样计入，因为它们仍保留存储。请保持资源名与实例名稳定以保留数据。升级较旧的
   Void 安装后，再部署使用自定义 Durable Objects 的应用。
 </Callout>
 
@@ -194,6 +229,6 @@ export default Workspace;
 
 <Callout type="info" title="与之无关的功能">
   自定义 Durable Object 模块在元框架模式下，以及在 Node.js、Bun、Deno 上不受支持。这与[带类型的
-  WebSocket 路由](/docs/websockets)无关，后者同样使用由 SQLite 支持的 Durable
-  Objects，并且在直接部署到 Cloudflare 与托管的 Void 部署上都能工作。
+  WebSocket 路由](/docs/websockets)无关，后者同样运行在由 SQLite 支持的 Durable Objects
+  中，并在部署之间保留其存储。
 </Callout>

@@ -9,11 +9,13 @@ description: 在 administrator 会话下为项目主机名开启或关闭 Cloudf
 
 ```sh
 void platform zero-trust status [--check]
+void platform zero-trust requests [--page <n>] [--limit <n>]
 printf '%s' "$ACCESS_API_TOKEN" | void platform zero-trust configure \
   --identity-providers <id[,id...]> \
   --policies <id[,id...]> \
   [--existing-projects <protected|public>] \
-  [--protect-new-projects] \
+  [--protect-new-projects | --public-new-projects] \
+  [--public-approval <admin|project>] \
   --token-stdin \
   --yes
 void platform zero-trust reconcile
@@ -36,6 +38,6 @@ printf '%s' "$ACCESS_API_TOKEN" | void platform zero-trust configure \
 
 开启[公开前扫描](/docs/reference/cli/platform-security#项目公开前扫描)时，`project-public` 会报告一个待处理的请求。扫描进行期间项目保持受保护。对于符合条件的请求，请用 `void platform security bypass`。要关闭 Zero Trust 或切换为仅公开配置，请先用 `void platform security public-gate off` 关闭扫描要求。
 
-变更类操作支持 `--plan`、`--yes` 与 `--timeout`；用 `--plan` 而不是 `--yes` 可以只检查这次变更而不应用。Access 管理 token 只接受通过标准输入传入。Zero Trust 使用的是承载平台的那个 Cloudflare 账户。省略 `--protect-new-projects` 会让新建项目默认为公开。`--existing-projects` 在开启 Zero Trust 时必填，开启之后再次传入会被拒绝；后续的配置变更会保留每个项目各自的防护状态。`status` 报告已保存的状态；`--check` 还会把它与 Cloudflare Access 的实际状态做对比。大型变更分步执行：`configure`、`reconcile` 与 `disable` 可能在状态仍为 `configuring` 或 `disabling` 时返回。Void 会在几分钟内继续这次变更；运行 `void platform zero-trust reconcile` 可以立即继续。受保护的项目最多支持 100 个自定义域名。
+变更类操作支持 `--plan`、`--yes` 与 `--timeout`；用 `--plan` 而不是 `--yes` 可以只检查这次变更而不应用。Access 管理 token 只接受通过标准输入传入。Zero Trust 使用的是承载平台的那个 Cloudflare 账户。`--protect-new-projects` 保护新项目，`--public-new-projects` 让新项目公开。两者都省略则保留已保存的选择；首次配置会保护新项目。比 CLI 旧的平台需要两者之一，`configure` 会在改动之前说明；`--public-apps` 总是让新项目公开。`--public-approval admin` 只允许安装管理员把受保护项目公开；项目所有者或管理员改为开启一个请求。`status` 统计等待审批的请求数，`requests` 逐页列出，最旧在前（`--limit` 默认 20，最多 100）。用 `project-public` 批准，或用 `project-protect` 拒绝。省略 `--public-approval` 保留已保存的选择；首次配置使用 `admin`。比 CLI 旧的平台无法保存它，因此 `configure` 会在改动前停止，并要求先运行 `void platform upgrade`。见[审批公开项目](/docs/platform/administration/zero-trust)。`--existing-projects` 在开启 Zero Trust 时必填，开启之后再次传入会被拒绝；后续的配置变更会保留每个项目各自的防护状态。`status` 报告已保存的状态；`--check` 还会把它与 Cloudflare Access 的实际状态做对比。大型变更分步执行：`configure`、`reconcile` 与 `disable` 可能在状态仍为 `configuring` 或 `disabling` 时返回。Void 会在几分钟内继续这次变更；运行 `void platform zero-trust reconcile` 可以立即继续。受保护的项目最多支持 100 个自定义域名。
 
 这个 token 需要 **Access: Apps and Policies Write**，外加 **Access: Organizations, Identity Providers, and Groups Read**，并限定到平台所在的 Cloudflare 账户。请至少选择一个按身份匹配人员的 Allow 策略；Void 会拒绝 Bypass 与 Service Auth 策略，以及允许 Everyone 或任意 service token 的规则。要求与恢复流程见[项目 Zero Trust](/docs/platform/administration/zero-trust)。

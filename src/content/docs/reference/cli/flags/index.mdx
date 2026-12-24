@@ -1,0 +1,41 @@
+---
+title: 特性开关命令
+description: 创建特性开关、修改它的线上默认值，并为已有开关追加取值。
+---
+
+## `void flags set`
+
+```sh
+void flags set <key> <value> [--replace-definition]
+```
+
+创建一个特性开关，或修改它的线上默认值：
+
+```sh
+void flags set new-checkout true
+```
+
+该键第一次运行时创建开关。之后的运行无需重新部署即可修改默认值，开关的定向规则仍然生效。[特性开关](/docs/flags#放量上线) 有一次完整的放量流程说明。
+
+键名由 1–64 个字母、数字、下划线或连字符组成。取值在可以解析为 JSON 时按 JSON 读取：`true` 得到布尔值，`3` 得到数字，`'{"columns":3}'` 得到对象。其他文本（如 `dark`）作为字符串。对于看起来像 JSON 的字符串，请带上双引号，如 `'"42"'`。
+
+该命令会更新项目保存的部署目标，因此请在项目目录中运行。它没有 `--project` 或 `--platform` 选项。
+
+- **Void 平台。** 平台必须已开启特性开关，且项目需要有导入 `void/flags` 的部署。用 `void account login` 登录，并用 `void project link` 关联目录。
+- **Cloudflare。** 用 `void init` 或 `void connect --platform cloudflare` 把 Cloudflare 保存为目标。一次性的 `void deploy --platform cloudflare` 会保留之前保存的目标。Void 更新 [`cloudflare.flagship`](/docs/config) 中 `FLAGS` 条目下的 Flagship 应用。API token 需要 Flagship Write 或 Flagship App Write 权限。
+
+### 为已有开关追加取值
+
+当开关已存在一个取该值的变体时，`void flags set` 会把该变体设为默认。它会创建同时带 `true` 与 `false` 的布尔开关，因此之后两个值都可用。字符串、数字或 JSON 开关只创建你传入的值；如果开关还没有这个取值，命令会停止：
+
+```txt
+Flag "layout" has no variation with this value. Add it in Flagship or pass --replace-definition to update the full flag. A replacement can overwrite concurrent edits.
+```
+
+在 Flagship 控制台添加该变体后重新运行命令，或者传入 `--replace-definition`：
+
+```sh
+void flags set layout '{"columns":4,"showImages":false}' --replace-definition
+```
+
+带上该选项时，Void 会读取开关、把该取值作为新变体（如 `v2`）追加，然后把整个开关连同其定向规则写回。在此期间若有其他改动（在控制台或由另一个部署作业做出）会被覆盖，因此命令运行期间请不要在其他地方改动该开关。

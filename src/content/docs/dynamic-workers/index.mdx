@@ -1,0 +1,101 @@
+---
+title: 动态 Worker
+description: 在隔离的 Worker 中运行用户或 AI 模型写出的代码，切断网络与数据访问。
+---
+
+运行应用运行期间到达的代码，例如用户输入的公式或模型写出的脚本。下面这个例子让人们用几行 JavaScript 整理电子表格。他们的代码在自己的 Worker 中运行，没有网络访问，只能看到你给它的行。它使用 Cloudflare 的 [Dynamic Workers](https://developers.cloudflare.com/dynamic-workers/)。
+
+要运行 Python 包、shell 命令或任何需要文件的代码，使用[沙箱](/docs/sandboxes)。
+
+## 添加 loader
+
+Dynamic Workers 需要 Workers Paid 套餐。
+
+```ts
+// void.config.ts
+import { defineConfig } from 'void/config';
+
+export default defineConfig({
+  cloudflare: {
+    worker_loaders: [{ binding: 'LOADER' }],
+  },
+});
+```
+
+运行 `void prepare` 或启动开发服务器，生成 `c.env.LOADER` 的类型。开发服务器、[测试](/docs/testing)与[预渲染页面](/docs/edge/prerendering)在本地运行 Dynamic Workers。
+
+## 运行他人代码
+
+```ts
+// routes/api/transform.ts
+import { defineHandler } from 'void';
+import { requireAuth } from 'void/auth';
+
+export const POST = defineHandler(async (c) => {
+  requireAuth(c);
+  const { code, rows } = await c.req.json<{ code: string; rows: Array<unknown> }>();
+  const worker = c.env.LOADER.load({
+    compatibilityDate: '2026-03-24',
+    mainModule: 'main.js',
+    modules: {
+      'main.js': `import transform from './transform.js';
+        export default {
+          async fetch(request) {
+            const rows = await request.json();
+            return Response.json(await Promise.all(rows.map((row) => transform(row))));
+          },
+        };`,
+      'transform.js': code,
+    },
+    globalOutbound: null,
+    limits: { cpuMs: 50 },
+  });
+  try {
+    const response = await worker.getEntrypoint().fetch('https://transform/', {
+      method: 'POST',
+      body: JSON.stringify(rows),
+    });
+    return await response.json();
+  } catch (error) {
+    return c.json({ error: String(error) }, 400);
+  }
+});
+```
+
+发给它一个改动单行的函数：
+
+```json
+{
+  "code": "export default (row) => ({ ...row, email: row.email.toLowerCase() })",
+  "rows": [{ "email": "ADA@example.com" }]
+}
+```
+
+它返回 `[{"email":"ada@example.com"}]`。代码抛出错误、耗时过长或调用 `fetch()` 时，你的路由返回该错误。
+
+**对非你编写的代码，务必设置 `globalOutbound: null`。** 不设置的话，代码可以像你的应用一样访问互联网。绝不要把整个 `c.env` 传给它，否则它会拿到你的数据库、密钥，以及在 Void 平台上你的项目对平台的访问权限。要授予某项能力，传入一个只做那件事的 [RPC 方法](https://developers.cloudflare.com/dynamic-workers/usage/bindings/)。
+
+## 再次运行同一份代码
+
+`load()` 每次都启动一个新 Worker。多个请求运行同一份代码时，带 ID 使用 `get()`。Cloudflare 随后可以复用该 Worker，并每天只计一次：
+
+```ts
+const worker = c.env.LOADER.get(`transform:${id}:${version}`, async () => ({
+  compatibilityDate: '2026-03-24',
+  mainModule: 'main.js',
+  modules: await loadModules(id, version),
+  globalOutbound: null,
+}));
+```
+
+代码变化时更换 ID。同一 ID 的请求可以共享一个 Worker 以及它保留在内存中的内容，因此如果用户或团队的数据不能混用，把用户或团队写进 ID。
+
+## 限额
+
+一个请求可以同时使用四个 Dynamic Workers。Workers Paid 每月包含 1,000 个。超出后每个 [$0.002/天](https://developers.cloudflare.com/dynamic-workers/pricing/)，每次 `load()` 都计为一个新 Worker。
+
+## Void 平台
+
+平台管理员[开启 Dynamic Workers](/docs/reference/cli/platform-installation)后，Void 平台才绑定同一设置。向未开启的平台部署会在构建前失败。
+
+代码无需改动。其他项目永远拿不到你加载的 Worker，即使使用相同 ID。套餐未对 Dynamic Workers 设置限额。

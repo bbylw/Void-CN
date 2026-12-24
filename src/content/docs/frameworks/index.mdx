@@ -9,18 +9,21 @@ import Callout from '@/components/docs/Callout.astro';
 
 在框架的 Vite 配置里加上 `voidPlugin()`。TanStack Start 与 React Router 使用 Void 内置的 Cloudflare 插件；SvelteKit、Nuxt、Analog 与 Astro 则使用各自的 Cloudflare 集成。
 
+在已有的 Astro、Nuxt 或 Analog 应用中，[`void init`](/docs/reference/cli/setup) 会把插件与框架的 Cloudflare 集成添加到标准形态的配置中。各指南会说明各自编辑的配置。
+
 ## 识别方式
 
-| 框架                                              | 通过哪个依赖识别        | 集成方式                                         |
-| ------------------------------------------------- | ----------------------- | ------------------------------------------------ |
-| [TanStack Start](/docs/frameworks/tanstack-start) | `@tanstack/react-start` 或 `@tanstack/solid-start` | Vite 插件组合，`voidPlugin()` 与框架插件并列运行 |
-| [React Router v7](/docs/frameworks/react-router)  | `@react-router/dev`     | Vite 插件组合，接入方式与 TanStack Start 相同    |
-| [SvelteKit](/docs/frameworks/sveltekit)           | `@sveltejs/kit`         | 基于 Vite，使用它自己的 Cloudflare 适配器        |
-| [Nuxt](/docs/frameworks/nuxt)                     | `nuxt`                  | 使用它自己的 CLI 与构建工具链                    |
-| [Analog](/docs/frameworks/analog)                 | `@analogjs/platform`    | 基于 Vite，使用 Nitro 加 Cloudflare preset       |
-| [Astro **v7+**](/docs/frameworks/astro)           | `astro`                 | 使用它自己的 CLI 与 Cloudflare 适配器（要求 v7） |
+| 框架                                              | 通过哪个依赖识别                                   | 集成方式                                                       |
+| ------------------------------------------------- | -------------------------------------------------- | -------------------------------------------------------------- |
+| [TanStack Start](/docs/frameworks/tanstack-start) | `@tanstack/react-start` 或 `@tanstack/solid-start` | Vite 插件组合，`voidPlugin()` 与框架插件并列运行               |
+| [Solid start mode](/docs/frameworks/solid-start)  | `@solidjs/vite-plugin` 配合 `inference.framework`  | Vite 插件组合，接入方式与 TanStack Start 相同                  |
+| [React Router v7](/docs/frameworks/react-router)  | `@react-router/dev`                                | Vite 插件组合，接入方式与 TanStack Start 相同                  |
+| [SvelteKit](/docs/frameworks/sveltekit)           | `@sveltejs/kit`                                    | 基于 Vite，使用它自己的 Cloudflare 适配器                      |
+| [Nuxt](/docs/frameworks/nuxt)                     | `nuxt`                                             | 使用它自己的 CLI 与构建工具链                                  |
+| [Analog **v2**](/docs/frameworks/analog)          | `@analogjs/platform`                               | 基于 Vite，使用 Nitro 加 Cloudflare preset（v2.4 或更新的 v2） |
+| [Astro **v7+**](/docs/frameworks/astro)           | `astro`                                            | 使用它自己的 CLI 与 Cloudflare 适配器（要求 v7）               |
 
-识别是自动的：CLI 会读取你 `package.json` 里的依赖。
+识别是自动的：CLI 会读取你 `package.json` 里的依赖。Solid start mode 是例外：在 `void.config.ts` 中把 `inference.framework` 设为 `"solid-start"`。
 
 把 `voidPlugin()` 加进框架的 Vite 配置即可获得全部能力：
 
@@ -41,33 +44,31 @@ export default defineConfig({
 
 ## 能力与限制
 
-| 能力                                       | 框架模式                                  |
-| ------------------------------------------ | ----------------------------------------- |
-| 绑定推断（D1、KV、R2、队列、AI…）          | 支持                                      |
-| 带类型的数据库代码生成与查询               | 支持                                      |
-| 迁移管理（`void db generate` / `migrate`） | 支持                                      |
-| 定时任务与队列                             | 支持                                      |
-| 环境变量（`void/env` 校验值）              | TanStack Start、React Router、vinext 支持 |
-| 缓存与路由规则                             | 支持                                      |
-| 部署（Cloudflare 与 Void 平台）            | 支持                                      |
-| 页面模式（loaders / actions）              | 不适用，由框架负责                        |
-| Void 托管的认证                            | 使用 Better Auth 框架集成                 |
+| 能力                                       | 框架模式                                                      |
+| ------------------------------------------ | ------------------------------------------------------------- |
+| 绑定推断（D1、KV、R2、队列、AI…）          | 支持                                                          |
+| 带类型的数据库代码生成与查询               | 支持                                                          |
+| 迁移管理（`void db generate` / `migrate`） | 支持                                                          |
+| 定时任务与队列                             | 支持                                                          |
+| 环境变量（`void/env` 校验值）              | TanStack Start、React Router、vinext 与 Solid start mode 支持 |
+| 缓存与路由规则                             | 支持                                                          |
+| 部署（Cloudflare 与 Void 平台）            | 支持                                                          |
+| 页面模式（loaders / actions）              | 不适用，由框架负责                                            |
+| Void 托管的认证                            | 使用 Better Auth 框架集成                                     |
 
 - **绑定推断：** 从源码中检测 D1、KV、R2、AI 与队列。
 - **带类型的数据库：** 查询类型来自你的 Drizzle schema。
 - **迁移：** 开发启动时更新本地 D1，迁移在 `void deploy` 时被校验并部署。
 - **运行时辅助函数：** [`void/db`](/docs/database)、[`void/kv`](/docs/kv)、[`void/storage`](/docs/storage) 与 [`void/ai`](/docs/ai) 在开发和生产中提供带类型的 Cloudflare 绑定访问。
-- **环境变量：** TanStack Start、React Router 与 vinext 支持 [`void/env`](#环境变量) 校验过的值。
+- **环境变量：** TanStack Start、React Router、vinext 与 Solid start mode 支持 [`void/env`](#环境变量) 校验过的值。
 - **认证：** 请使用 Better Auth 针对你框架的集成。
 - **[定时任务](/docs/jobs)：** 通过 `crons/` 目录提供 scheduled 处理器。
-- **[队列消费者](/docs/queues)：** 通过 `queues/` 目录提供带类型的生产者与消费者。
+- **[队列消费者](/docs/queues)：** 在 `queues/` 中定义带类型的消费者。要在本地运行一个，向开发服务器发送批量消息。
 - **再验证与预渲染：** 在 `void.config.ts` 中用 [`routing.revalidate`](/docs/edge/revalidation) 与 [`routing.prerender`](/docs/edge/prerendering) 配置。
-
-要在 vinext 中测试队列消费者，请启动开发服务器，使用[手动队列触发](/docs/queues#本地开发)，并传入它打印的端口和 `.void/dev-trigger-token` 中的令牌。在开发或预览环境中调用 `send()` 会接受消息，但不会运行本地消费者。使用预览时，请让 `queues/` 与 `env.ts` 保持构建时的状态。
 
 对框架应用，无论是 `void deploy` 还是 `void deploy --platform cloudflare`，Void 的再验证只缓存公开的 HTML 文档响应；客户端的数据请求仍按框架自己的行为处理。带 `Set-Cookie` 的响应，以及 `Cache-Control` 为 `private`、`no-store` 或 `no-cache` 的响应，绝不会被共享。
 
-框架也可以按各自的方式直接访问绑定：SvelteKit 3、Analog 与 Astro 用 `cloudflare:workers` 的 `env`，SvelteKit 2 用 `platform.env`，Nuxt 用 `event.context.cloudflare.env`。
+框架也可以按各自的方式直接访问绑定：SvelteKit 3 与 Astro 用 `cloudflare:workers` 的 `env`，SvelteKit 2 用 `platform.env`，Nuxt 与 Analog 用 `event.context.cloudflare.env`。
 
 <Callout type="warn" title="认证">
   框架模式下请使用 Better Auth 针对你的框架的集成。
@@ -77,7 +78,7 @@ export default defineConfig({
 
 ### 环境变量
 
-在 TanStack Start、React Router 与 vinext 中，可以从 `void/env` 导入 `env`，读取由 `env.ts` schema 校验的值：默认值、类型转换与异步校验器在开发与生产中都生效。读取缺失或非法的值会抛出错误，但未读取该值的请求不受影响。其他框架请使用框架自己的环境变量 API。
+在 TanStack Start、React Router、vinext 与 Solid start mode 中，可以从 `void/env` 导入 `env`，读取由 `env.ts` schema 校验的值：默认值、类型转换与异步校验器在开发与生产中都生效。读取缺失或非法的值会抛出错误，但未读取该值的请求不受影响。其他框架请使用框架自己的环境变量 API。
 
 ### `void.config.ts`
 
@@ -99,14 +100,14 @@ export default defineConfig({
 });
 ```
 
-| 字段                 | 用途                                                                                                                                                              |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `inference.build`    | 覆盖默认的构建命令                                                                                                                                                |
-| `inference.scanDirs` | 绑定推断要扫描的目录（默认值因框架而异）                                                                                                                          |
-| `routing.prerender`  | 部署时预渲染为静态 HTML 的路径                                                                                                                                    |
-| `routing.revalidate` | 被缓存响应的默认再验证 TTL（秒）                                                                                                                                  |
-| `inference.bindings` | 启用、禁用或重命名某个推断出的绑定。                                                                                                                              |
-| `routing.notFound`   | 在 SvelteKit、Nuxt、Analog 或 Astro 中直接配置未匹配的路由。                                                                                                      |
+| 字段                 | 用途                                                         |
+| -------------------- | ------------------------------------------------------------ |
+| `inference.build`    | 覆盖默认的构建命令                                           |
+| `inference.scanDirs` | 绑定推断要扫描的目录（默认值因框架而异）                     |
+| `routing.prerender`  | 部署时预渲染为静态 HTML 的路径                               |
+| `routing.revalidate` | 被缓存响应的默认再验证 TTL（秒）                             |
+| `inference.bindings` | 启用、禁用或重命名某个推断出的绑定。                         |
+| `routing.notFound`   | 在 SvelteKit、Nuxt、Analog 或 Astro 中直接配置未匹配的路由。 |
 
 完整参考见[配置](/docs/config)。
 
@@ -201,11 +202,6 @@ export default defineConfig({
 ```
 
 完整接入步骤参见 [Astro](/docs/frameworks/astro)。
-
-<Callout type="tip" title="你正在读的这个站点">
-  本站本身就是一个使用 Astro + MDX + Tailwind CSS 构建的静态站点，
-  可以作为结构组织的参考，但它并不使用 Void 作为运行时。
-</Callout>
 
 ## Hono
 

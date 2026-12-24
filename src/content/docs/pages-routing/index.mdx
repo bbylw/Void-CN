@@ -13,7 +13,7 @@ import Callout from '@/components/docs/Callout.astro';
 
 ## 安装
 
-在空项目中，`void init` 可以帮你配置好页面模式。选择 Vite+ 或原生 Vite，然后选择 React、Vue、Svelte 或 Solid，以及一个数据库或静态起始模板。生成的应用会包含对应的 Vite 配置与页面文件。
+在空项目中，`void init` 可以帮你配置好页面模式。选择 React、Vue、Svelte 或 Solid，以及一个数据库或静态起始模板。生成的应用会包含对应的 Vite 配置与页面文件。
 
 在 TypeScript 7 搭配 Vue 3.5 的默认编译器时，如果 `defineProps<T>()` 使用了从相对文件或包导入的类型，`_error.vue`、`_not-found.vue` 以及页面使用的普通组件都会编译失败。新的 Vue 起始模板默认使用 TypeScript 6，让这些导入能正常工作。已经使用 TypeScript 7 的项目请安装 `typescript@6`，或在组件里直接声明 props 类型。参见 [vuejs/core#15085](https://github.com/vuejs/core/pull/15085)。
 
@@ -106,6 +106,27 @@ export default defineConfig({
 
 基于文件的路由规则与[服务端路由](/docs/server-routing)相同：`[param]` 是动态段，`[...param]` 是 catch-all，`(group)/` 是路由组，`.dev` / `.prod` 后缀决定页面只在某个[环境](#仅限某个环境的页面)中可用。
 
+### 参数周围的文本
+
+一个路由段可以把固定文本与一个参数组合在一起。`pages/~[username].tsx` 渲染 `/~ada`，`username` 为 `"ada"`：
+
+```text
+pages/
+  ~me.tsx           →  /~me
+  ~[username].tsx   →  /~ada, /~grace
+  [slug].tsx        →  /ada, /~
+```
+
+静态页面（如 `~me.tsx`）优先级高于 `~[username].tsx`，后者又高于 `[slug].tsx`。参数至少需要一个字符，因此 `/~` 落到 `[slug].tsx`。完整规则见[重叠的路由](/docs/server-routing#重叠的路由)。
+
+用同样的模式构造链接：
+
+```ts
+import { routeUrl } from 'void/routes';
+
+routeUrl('/~[username]', { params: { username: 'ada' } }); // '/~ada'
+```
+
 ### 仅限某个环境的页面
 
 在扩展名之前加 `.dev` 或 `.prod` 后缀，选择页面何时可用：
@@ -130,7 +151,7 @@ export default defineConfig({
 
 假设有人打开了你的博客，让标签页保持打开，并在你部署后点击了一个链接。Void 会把目标页面作为新文档加载，让标签页拿到新构建。URL 会保留查询串与片段。如果访客当时正在提交表单，Void 不会再次提交。
 
-如果你在 CDN 上缓存 HTML，请在部署时清除它，以便新页面能加载新构建。再次返回旧 HTML 可能导致错误页。`output: "static"` 应用中的预渲染文件会使用页面的错误边界。若要在所有页面上自行处理恢复，请在适配器选项中设置 `deployRecovery: false`，并提供[错误边界](/docs/pages-routing/errors)。
+如果你在 CDN 上缓存 HTML，请在部署时清除它，以便新页面能加载新构建。再次返回旧 HTML 可能导致错误页。`output: "static"` 应用中的预渲染文件会使用页面的错误边界。若要在所有页面上自行处理恢复，请在适配器选项中设置 `deployRecovery: false`，并提供[错误边界](/docs/pages-routing/errors)。代码加载失败的页面仍会先作为新文档加载一次，然后才显示错误边界。
 
 ### 仅客户端页面
 
@@ -239,7 +260,7 @@ import { Link } from '@void/react';
 <Link
   href="/settings"
   onNavigate={(event) => {
-    if (!confirm('确定离开当前页面？')) event.preventDefault();
+    if (!navigator.onLine) event.preventDefault();
   }}
 >
   设置
@@ -251,7 +272,7 @@ import { Link } from '@void/react';
 import { Link } from '@void/vue';
 
 function onNavigate(event: { preventDefault(): void }) {
-  if (!confirm('确定离开当前页面？')) {
+  if (!navigator.onLine) {
     event.preventDefault();
   }
 }
@@ -279,7 +300,7 @@ function onNavigate(event: { preventDefault(): void }) {
 <Link
   href="/settings"
   onNavigate={(event) => {
-    if (!confirm('确定离开当前页面？')) event.preventDefault();
+    if (!navigator.onLine) event.preventDefault();
   }}
 >
   设置
@@ -300,12 +321,14 @@ import { Link } from '@void/solid';
 <Link
   href="/settings"
   onNavigate={(event) => {
-    if (!confirm('确定离开当前页面？')) event.preventDefault();
+    if (!navigator.onLine) event.preventDefault();
   }}
 >
   设置
 </Link>
 ```
+
+要在离开带有未保存更改的页面前先询问，使用 [`useConfirmLeave()`](/docs/pages-routing/actions-and-forms#离开前询问)。它覆盖页面上的每一个链接，以及后退、前进操作。
 
 Vue 使用短横线属性名：`:data`、`replace`、`reload-document`、`:on-navigate`。`prefetch` 与 `reloadDocument` 只对 GET 链接有效。GET 数据会变成查询参数，可以使用标量值或数组。
 
@@ -499,13 +522,73 @@ function SidebarItem(props: { href: Href; label: string }) {
 | `'visible'`         | 链接在视区内停留 300 ms 之后；快速划过的链接会被跳过    |
 | `false`             | 从不                                                    |
 
-之后的访问会直接使用缓存数据。`cacheFor` 以毫秒或 `'5m'` 这样的时长控制复用时间；写成 `['30s', '5m']` 这样的组合时，页面在 30 秒内算新鲜、最长 5 分钟可复用（先展示缓存、后台刷新）。
+页面在悬停、按下、键盘聚焦或触摸时加载。之后的访问会直接使用缓存数据。`cacheFor` 以毫秒或 `'5m'` 这样的时长控制复用时间；写成 `['30s', '5m']` 这样的组合时，页面在 30 秒内算新鲜、最长 5 分钟可复用（先展示缓存、后台刷新）。如果页面把数据保存在客户端存储中，导出一个[客户端 `prefetch`](/docs/pages-routing/loaders)也会启动这些请求。
 
-想为整个应用设置默认策略，在适配器插件选项里配置 `prefetch.defaultStrategy`（例如 `voidReact({ prefetch: { defaultStrategy: 'hover' } })`），链接自身的 `prefetch` 会覆盖它，`prefetch={false}` 则关闭。默认值是 `false`，`hoverDelay` 默认 75 ms，`cacheFor` 默认 `'30s'`。建议优先选择 `'hover'` 或 `'click'`——`'mount'` 与 `'visible'` 在长列表里会一次加载很多页面。
+想为整个应用设置默认策略，在适配器插件中配置 `prefetch.defaultStrategy`（例如 `voidReact({ prefetch: { defaultStrategy: 'hover' } })`），链接自身的 `prefetch` 会覆盖它，`prefetch={false}` 则关闭。默认值是 `false`，`hoverDelay` 默认 75 ms，`cacheFor` 默认 `'30s'`。
+
+在长列表中，页面模式会使用 `'visible'` 或 `'mount'` 逐个预取链接。把 `'visible'` 与 `'hover'` 组合起来，可以在用户悬停、聚焦或按下某个链接时给它更高优先级。跟随链接开始导航时不会等待其他预取完成。
 
 全部策略与缓存选项见 [Pages API](/docs/reference/api/pages)。
 
 只有同源的 GET 链接会预取；带非 GET `method` 或 `reloadDocument` 的链接不使用默认策略，而显式调用 `router.prefetch()` 仍会加载页面。浏览器报告省流量模式（Save-Data）或 2G 连接时，`Link` 会跳过预取（只有 Chromium 系浏览器会报告这些设置）。预取会运行目标页面的 loader，因此 loader 里不要做统计浏览量这类副作用。
+
+### 读取当前页面
+
+`useRouter().page` 给出当前显示的页面及其参数，已经过 `routing.rewrites` 处理。例如，即使通过 `/t/:tool` 这样的 Rewrite 提供服务，布局也可以为 `pages/(tools)/` 下的每个页面高亮对应板块：
+
+```ts
+import { useRouter } from '@void/react'; // 或 @void/vue、@void/svelte、@void/solid
+
+// 在组件中：
+const router = useRouter();
+const inTools = () => router.page?.id.startsWith('(tools)/') ?? false;
+```
+
+导航加载期间，`useNavigation().page` 是目标页面，此时数据尚未到达。
+
+### 页面状态何时重置
+
+假设 `pages/posts/[id]` 展示一篇带评论框的文章。读者在 `/posts/1` 输入了一条评论，然后通过链接到 `/posts/1?sort=new` 给评论排序。草稿保留。当他跟随链接到 `/posts/2` 时，页面重新开始：空评论框，以及绑定到第 2 篇文章的 `useForm()`。
+
+所有适配器都遵循这条规则。页面的身份是页面组件加上路由参数，query 串与 hash 不算在内。导航到同一身份会保持页面组件挂载，无论导航由什么触发：链接、重定向回当前页的表单、`router.refresh()`，或后退前进。导航到另一身份则挂载新实例，因此其状态、副作用与表单都从头开始。布局在两种情况下都保持挂载。
+
+页面保持挂载时，它的 props、`useParams()`、`usePageQuery()` 与 `useRouter()` 跟随新 URL。在渲染处读取它们，而不是一次性复制到状态中。
+
+要针对单次导航自行决定，给 `Link`、`router.visit()` 或 `router.refresh()` 传入 `preserveState`：
+
+```ts
+import { useRouter } from '@void/react'; // 或 @void/vue、@void/svelte、@void/solid
+
+const router = useRouter();
+
+// 参数变化时保持页面挂载，例如逐张浏览照片。
+await router.visit('/photos/8', { preserveState: true });
+
+// 在同一页面上从头开始，例如丢弃草稿之后。
+await router.visit('/posts/1', { preserveState: false });
+```
+
+`preserveState: true` 在参数变化时保留页面；不同的页面组件仍会重新挂载。`preserveState: false` 即使页面与参数相同也挂载新实例。
+
+要在不使用这两个选项的情况下跨文章保留状态，把状态放进[布局](/docs/pages-routing/layouts)。`pages/posts/[id]` 之上的布局会在读者逐篇浏览文章时保留侧边栏的搜索框。
+
+### 把 URL 匹配到页面
+
+要在不访问页面的情况下判断链接指向哪个页面，调用 [`matchPage()`](/docs/reference/api/pages)。例如，保存书签的应用可以描述粘贴进来的 URL：
+
+```ts
+import { matchPage } from '@void/react'; // 或 @void/vue、@void/svelte、@void/solid
+
+function describeBookmark(url: string): string {
+  const page = matchPage(url, { origins: ['https://example.com'] });
+  if (page?.pattern === '/people/[username]') {
+    return `Profile of ${page.params.username}`;
+  }
+  return url;
+}
+```
+
+它会应用 `routing.rewrites`，因此当 Rewrite 把 `/~jdoe` 指向 `pages/people/[username]` 时，二者匹配。它不会运行页面的 loader。
 
 ## 程序化导航
 
@@ -531,7 +614,42 @@ router.visit('/logout', { method: 'POST' }); // 非 GET 导航
 
 这些方法同样接受 URL 字符串或 `URL` 实例。查询取值、fragment 与 catch-all 路由的规则见[类型化 URL 与导航](/docs/type-safety#类型化-url-与导航)。
 
+`visit()` 可以用函数更新当前页面的 query。`previous` 是 `usePageQuery()` 返回的查询，结果会对照页面的 schema 输入进行检查：
+
+```ts
+await router.visit({
+  pathname: '/orders',
+  query: (previous) => ({ ...previous, status: 'open', page: 1 }),
+  queryDefaults: { page: 1 },
+});
+// /orders?status=open
+```
+
+查询更新器只能作用于屏幕上的页面。`queryDefaults` 与 schema 类型见[页面查询](/docs/type-safety#页面查询)。
+
 `router.visit()` 对同源 URL 会就地更新页面。其他源上的 http(s) URL 会触发整页加载，`javascript:` 等其他协议则会被拒绝。
+
+#### 浅层 URL 更新
+
+只影响客户端的状态（例如哪个设置面板处于打开状态）使用 `shallow: true`。如果查询参数会改变 loader 返回的内容，就用普通 visit，让页面数据与 URL 保持一致。
+
+在 `/settings?panel=files` 上调用 `showBilling()`，可以切换到 `/settings?panel=billing` 而不重新获取页面数据。页面保留自己的状态与 deferred props。
+
+```ts
+import { useRouter } from '@void/vue'; // 或 "@void/react"、"@void/svelte"、"@void/solid"
+
+const router = useRouter();
+
+function showBilling() {
+  return router.visit('?panel=billing', { shallow: true, replace: true });
+}
+```
+
+渲染面板时读取 `router.query.get('panel')`。读取 `router.query` 或 `router.url` 的组件会在 URL 变化时重新渲染。在 React 中，事件处理器看到的仍是本次渲染时的值，即使 `await router.visit(...)` 之后也如此。`usePageQuery()` 保留产生当前页面数据的查询。
+
+`replace: true` 复用当前历史记录条目。省略它则后退、前进会切换面板而不再重新获取页面。滚动位置保持不变，除非传入 `preserveScroll: false`。
+
+浅层 visit 只支持修改当前页面 query 或 hash 的 GET 请求，不能传 `data`。
 
 对于动态路由参数，从同一个适配器包中导入 `useParams()`，并把页面的路由模式作为类型参数传入：
 
@@ -745,7 +863,7 @@ export default defineConfig({
 
 岛屿组件同样可以调用 `useFrontmatter()` 读取 frontmatter，因此请保证带岛屿页面的 frontmatter 是可以公开给浏览器的。`@void/md/pages` 的页面列表遵循[环境后缀](#仅限某个环境的页面)：`debug.dev.md` 在开发环境中以 `/debug` 出现。
 
-markdown 插件的代码块主题选项是 `themes`（旧的 `shiki.themes` 已废弃）；`copyLabel` 是代码复制按钮的提示文字与无障碍标签，默认 `"Copy Code"`，中文站点建议改成对应说法。代码块语言无需额外配置：未知主题名会让构建报错，不受支持的语言渲染为纯文本。
+markdown 插件的代码块主题选项是 `themes`（旧的 `shiki.themes` 已废弃）；`copyLabel` 是代码复制按钮的提示文字与无障碍标签，默认 `"Copy Code"`，可改成对应语言的说法。代码块语言无需额外配置：未知主题名会让构建报错，不受支持的语言渲染为纯文本。
 
 ## 滚动位置恢复
 
@@ -754,7 +872,7 @@ Void 会自动管理页面模式的滚动位置：
 - 后退 / 前进导航与刷新会恢复已保存的滚动位置。
 - 新的导航会滚动到页面顶部。
 - action 与表单在当前页面就地更新时保持滚动位置；重定向遵循普通导航行为。
-- 锚点链接（`/docs#api`）会滚动到目标元素；同页锚点链接（`#section`）会完全跳过服务端请求。
+- 锚点链接（`/docs#api`）会滚动到目标元素；同页锚点链接（`#section`）会跳过服务端请求，除非你用 `preserveState: false` 请求新页面。如果目标渲染较晚（例如在 Suspense 内部，或客户端数据加载之后），Void 会在它出现时滚动过去，除非访客先滚动鼠标滚轮、点击、触摸或按键。等待最长 10 秒。访客直接打开带 hash 的 URL 时同样适用，前提是页面那时还没有滚动。
 
 要在后退、前进与刷新时滚动到顶部（或 URL 的 hash），请在你已在 Vite `plugins` 中使用的适配器上传入 `scrollRestoration: false`：
 
@@ -805,6 +923,109 @@ router.visit('/users', { preserveScroll: true });
   用户
 </Link>
 ```
+
+## 首屏加载哪些内容
+
+生产构建会把首屏所需的内容放进少量文件，让页面更快 hydration。页面启动时，客户端入口与根布局导入的所有内容归入以下几个分组：
+
+- **`styles`**：应用及其包在首次加载时导入的样式表。
+- **`vendor`**：来自 `node_modules` 的包。在依赖发生变化之前，该文件名保持不变，因此回访访客在多次部署之间仍能命中缓存。
+- **`shell`**：入口与根布局导入的自有模块。
+- **`common`**：[岛屿](/docs/pages-routing/islands)运行时也会加载的模块。岛屿页面加载这个文件，永远不加载 shell。
+- **`shared-lazy`**：shell 立即使用、岛屿在 hydration 时加载的模块。设置为可见时 hydration 的岛屿可以等到滚入视区。
+
+每个页面，以及 shell 通过 `import()` 加载的任何内容，都保留自己的分块，按需加载。客户端入口与根布局各自保持为小文件。入口等待首屏，而首屏再导入 shell，因此入口如果落在 shell 内部就永远无法完成加载。客户端像页面一样通过 `import()` 加载布局。
+
+分组中的模块在导入它的模块运行时才执行，而不是分组文件一加载就执行。因此，只有布局导入的模块抛出的错误仍发生在布局的 `import()` 内部，页面会显示你的[错误页](/docs/pages-routing/errors)。
+
+Void 保持一同加载的样式表按导入顺序排列。例如，组件库可以覆盖你在它之前导入的 reset，你自己的样式表又可以覆盖组件库。当应用同时有岛屿页面时，Void 会把两个入口都使用的样式与仅一个入口需要的样式分开。这样，设置了 `layout = false` 的岛屿页面就不会带上根布局的样式（前提是没有其他岛屿使用该布局）。
+
+页面自己的样式表在它导入的共享样式表之后加载，因此页面可以覆盖组件的样式：
+
+```ts
+import { Card } from '../src/card'; // 导入 card.css，另一个页面也使用它
+import './pricing.css'; // 覆盖 card.css
+```
+
+把页面自己的样式表放在最后导入。构建中，即使你先导入它们，它们也会在共享样式表之后加载；dev server 则遵循你的导入顺序。
+
+这些分组能覆盖根布局的导入，是因为构建把布局作为入口加入。见[根布局如何加载](/docs/pages-routing/layouts)。
+
+shell 模块的一次改动会改变整个 shell 文件，而不是某个小分块。只改动页面的部署不会触动 shell。如果你一天多次部署 shell 改动，又想保留 Rolldown 的默认拆分，可以自行设置 `codeSplitting`。配置中设置了 `codeSplitting`、`advancedChunks` 或 `manualChunks` 时，Void 不会改动客户端产物：
+
+```ts
+// vite.config.ts
+import { voidReact } from '@void/react/plugin'; // 或 @void/vue/plugin、@void/svelte/plugin、@void/solid/plugin
+import { defineConfig } from 'vite';
+import { voidPlugin } from 'void';
+
+export default defineConfig({
+  plugins: [voidPlugin(), voidReact()],
+  build: {
+    rolldownOptions: {
+      // Rolldown 的默认拆分
+      output: { codeSplitting: true },
+    },
+  },
+});
+```
+
+要改用自己的分组，列出它们即可。Void 不会添加自己的分组，也不会自动开启 `strictExecutionOrder`。如果你的分组包含根布局导入的内容，请自行开启它，这样那里抛出的错误仍会显示错误页。如果页面共享一个直接导入的样式表（例如 `import '../src/theme.css'`），也要开启它；否则该样式表会在页面自己的样式表之后加载。
+
+把一同加载的样式表分到同一分组，以保留导入顺序。一个分组的样式表先于导入它的文件的样式表加载。如果你把组件库放进自己的分组，那么在库之前导入的 reset 会反过来覆盖库。应用有多个入口时，把它们各自独立的样式放在不同分组中。
+
+```ts
+// vite.config.ts
+export default defineConfig({
+  plugins: [voidPlugin(), voidReact()],
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: 'styles', tags: ['$initial'], test: /\.css$/, entriesAware: true, priority: 2 },
+            { name: 'charts', test: /node_modules[\\/]echarts/, priority: 1 },
+          ],
+        },
+        strictExecutionOrder: true,
+      },
+    },
+  },
+});
+```
+
+dev server 仍然像以前一样逐个提供模块。分组选项见 Rolldown 的[手动代码拆分](https://rolldown.rs/in-depth/manual-code-splitting)指南。
+
+### 根布局之外的页面
+
+`layout = false` 或 `!name` 布局的页面不加载根布局。当应用存在这样的页面时，Void 按加载方拆分每个分组，让该页面跳过只有布局需要的内容：
+
+| 文件                                             | 内容                                     | 加载方                           |
+| ------------------------------------------------ | ---------------------------------------- | -------------------------------- |
+| `vendor`、`shell`                                | 客户端入口导入的内容，例如你的框架       | 每个页面                         |
+| `styles-layout`、`vendor-layout`、`shell-layout` | 根布局导入、布局之外的页面都不导入的内容 | 根布局之内的页面                 |
+| `styles-shared`、`vendor-shared`、`shell-shared` | 根布局与布局之外的页面共同导入的内容     | 布局之内的页面，以及使用它的页面 |
+| `styles-pages`                                   | 页面共享、根布局不导入的样式表           | 使用它的页面                     |
+
+每个页面按导入顺序应用它共享的样式表，岛屿页面同样如此。只有一个页面导入的样式表在共享样式表之后加载，即使你先导入它。为保持这一顺序，一个文件只包含在各处加载时依次相邻的样式表，因此在顺序发生变化时 Void 会新建文件。如果给已有应用加入第一个布局之外的页面，请检查两个样式表设置同一属性的页面：它们的顺序可能按你的导入发生变化。布局之内的页面在多数应用中多加载几个文件；如果大部分组件自带样式、且有多个页面退出布局，加载的文件会多很多。
+
+布局之外的页面与其他外部页面共享一个脚本文件。样式表以及导入它们的脚本，会为每一组加载它们的页面生成编号文件，因此一个外部页面不会带上另一个外部页面的样式表。页面稍后通过 `import()` 加载的样式表不在首屏加载中，导入它的脚本也一样。另一个共享脚本仍可能提前下载（当另一个布局之外的页面立即需要它时），但在有模块导入它之前不会执行。
+
+Void 在未使用的导出被剔除之前追踪导入，决定页面与布局共享什么。如果外部页面从包的索引导入一个组件（例如 `import { Button } from 'ui-kit'`），它还会拿到根布局使用的其他 `ui-kit` 组件及其样式。为避免这一点，包有独立路径时从组件自身路径导入，例如 `ui-kit/button`。
+
+### 懒加载组件
+
+懒加载组件的分块只在有内容渲染它时加载：React 的 `lazy()`、Vue 的 `defineAsyncComponent()`、Solid 的 `lazy()`，或 Svelte 的 `{#await import()}` 块。服务端渲染其中之一时，页面 HTML 会在 dev 与构建中都链接它的样式表，使浏览器加载分块之前就呈现样式化外观。页面保留但未渲染的懒加载组件不增加任何内容。
+
+React 会在 shell 中的懒加载组件（以及它们渲染的懒加载组件）加载完成后才发送页面，让它们的标记与样式表一同到达。在等待数据的 Suspense 边界内稍后才开始加载的懒加载组件，会在浏览器加载其分块时拿到样式表。Svelte 在服务端渲染 `{#await}` 块的 pending 分支，组件在浏览器中渲染时已带样式。[岛屿页面](/docs/pages-routing/islands)暂不链接懒加载组件的样式表。
+
+框架会保留已加载的懒加载组件，后续请求再次渲染时无需重新导入。当 Void 无法判断某次渲染使用了哪个模块时，页面只在加载它的第一个请求中链接组件样式表，之后的页面在浏览器加载分块之前到达且无样式。这种情况发生在：
+
+- **React 与 Solid**：Void 读取每个 `lazy()` 调用中的那一个 `import()`。为组件调用 `import()` 的辅助函数或你自己的包装器会隐藏它，例如 `lazy(() => load('./Chart.tsx'))`，或自己调用 `lazy()` 的 `lazyWithRetry()`。计算得到的说明符（如 ``import(`./charts/${name}.tsx`)``）或在多个导入之间选择的 `lazy()` 调用同样会被隐藏。
+- **Vue**：Void 从 `@vitejs/plugin-vue` 获取已渲染组件的信息，该插件只列出 `.vue` 文件。导入其他内容的异步组件会被遗漏，例如重新导出 `LineChart.vue` 的 barrel 文件 `charts/index.ts`，或 `.tsx` 文件中的渲染函数组件。
+- **Svelte**：在 `<script module>` 或缓存辅助函数中复用一次性创建的 Promise 的 `{#await}` 块只导入一次组件。请改为在块内调用 `import()`。
+
+对于这些组件，从渲染它们的页面或布局导入样式表，例如 `import '../src/chart.css'`。这样它会随页面自身 CSS 在每个请求中发出。
 
 <Callout type="tip">
   页面模式是可选的。如果你更喜欢自己的客户端状态方案，可以只用[服务端路由](/docs/server-routing)配合[类型化

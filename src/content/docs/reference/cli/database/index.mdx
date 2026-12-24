@@ -7,7 +7,7 @@ description: 从 Drizzle schema 生成迁移、应用迁移，并更新本地数
 
 把 Drizzle schema 直接应用到开发数据库，不生成迁移文件。D1 更新的是本地数据库；PostgreSQL 与 MySQL 使用 `.env` 里的 `DATABASE_URL`。
 
-在 D1 上，push 会保留迁移历史，包括用 `migrations_table` 设置的自定义 Wrangler 日志表。你在 Drizzle schema 中声明的表仍由该 schema 管理。
+在 D1 上，push 会保留迁移历史，包括用 `migrations_table` 设置的自定义 Wrangler 日志表。你在 Drizzle schema 中声明的表仍由该 schema 管理。push 还会按 schema 声明创建[触发器](/docs/database#触发器)，并保留你自行创建的触发器。
 
 原型阶段快速迭代 schema 时用它。部署之前，请用 `void db generate` 生成迁移文件并逐一检查。
 
@@ -17,11 +17,39 @@ description: 从 Drizzle schema 生成迁移、应用迁移，并更新本地数
 
 它把你的 schema 与最后一次 Drizzle 快照做对比，把迁移写入 `db/migrations/`。即使没有应用 schema，也会包含 Void 托管的认证表与已配置的认证插件。部署前请检查并提交生成的文件。
 
-对 SQLite，Void 会检查迁移历史能否应用到一个全新数据库。如果生成没通过这个检查，之前的 SQL、快照与 journal 会被还原。如果某个已有迁移失败了，请先修复这份尚未应用的迁移：重新运行生成只会对比快照，不会修复已有 SQL。这个检查不验证迁移是否保留已有数据，请仔细检查表重建与外键行为。
+对 SQLite，Void 会检查迁移历史能否应用到一个全新数据库。如果生成没通过这个检查，之前的 SQL、快照与 journal 会被还原。如果某个已有迁移失败了，请先修复这份尚未应用的迁移：重新运行生成只会对比快照，不会修复已有 SQL。应用之前请先审阅迁移：该检查不覆盖你自行添加或改动的 SQL。
+
+### D1 上的表重建
+
+SQLite 无法原地修改列的类型、默认值或 `NOT NULL`。drizzle-kit 会复制表、删除原表、再把副本改名。D1 始终强制外键约束，因此删除时会级联删除引用它、且设为 `onDelete: 'cascade'` 的表行，并清空 `'set null'` 的引用。
+
+`void db generate` 会保留这些行。迁移把被重建表下方的所有表（包括引用它们的表）的行暂存到一旁，重建完成后再放回去。它会列出这些表：
+
+```
+Tables (drizzle-kit)
+  ~ users     rebuilt: name NOT NULL DEFAULT 'anon'
+  ↻ comments  rows set aside while users is rebuilt
+  ↻ posts     rows set aside while users is rebuilt
+```
+
+- 迁移作为一个事务执行。任何一步失败都不会改动任何数据。
+- 暂存的表每行要写两遍，需要为副本留出空间。数据库较大时，请先查看 [D1 limits](https://developers.cloudflare.com/d1/platform/limits/)。
+- 若无法保留这些行，生成会停止、列出相关表并还原你的文件。这种情况发生在变更移除了其他表所引用的主键或唯一列时。
+- 如果你删除了 schema 之外的某个表仍然引用的表，生成会停止并指出那个表。请先移除引用。
+
+旧版本 Void 生成的文件、以及你自己写的重建，不会暂存行。如果可能丢失行，Void 会[拒绝应用](#可能删除关联行的迁移)。
+
+在 D1 上，生成还会让[触发器](/docs/database#触发器)与你的 schema 保持同步：
+
+- 新增或改动的触发器写在迁移中，位于表 SQL 之后。改动后的触发器在原名下删除并重建。
+- 表变更触发重建时（重建会删除触发器），Void 先删除触发器，再在表 SQL 之后重建。你未声明的触发器按其原始 SQL 重建。
+- 早期迁移已用相同定义创建的触发器，只替换一次，不会重复创建。
+- 如果只有触发器发生变化，Void 会写一个 `<timestamp>_triggers.sql` 迁移。
+- 删除触发器会写入一条 `DROP TRIGGER` 并打印警告，因为 `void db migrate` 视其为破坏性变更。
 
 ## `void db status`
 
-在本地与已保存的部署目标上分别显示已应用和待应用的迁移。直连 Cloudflare 的 PostgreSQL 与 MySQL 项目，其远端状态使用当前 shell 里的 `DATABASE_URL`。
+在本地与已保存的部署目标上分别显示已应用和待应用的迁移。直连 Cloudflare 的 PostgreSQL 与 MySQL 项目，其远端状态使用当前 shell 里的 `DATABASE_URL`。如果系统钥匙串被锁定，已关联项目会给出警告，并只显示本地状态。
 
 ## `void db reset`
 
@@ -100,15 +128,15 @@ void db execute --json "select count(*) as total from users; select id from user
 
 从脚本读取结果时，请参考以下表示：
 
-| 数据库值                                          | JSON 输出                                           |
-| ------------------------------------------------- | --------------------------------------------------- |
-| SQL `NULL`、文本、普通数字                        | `null`、字符串与数字                                |
-| 二进制数据                                        | 字节数组                                            |
-| 安全范围（±9007199254740991）之外的整数           | 包含数字的字符串                                    |
-| 非有限数字                                        | `"Infinity"`、`"-Infinity"` 或 `"NaN"`              |
-| PostgreSQL 的 `bigint` 与 `numeric`               | 字符串，数组中同样如此                              |
-| PostgreSQL `json` 或 `jsonb` 中的数字             | 保留 PostgreSQL 返回位数的 JSON 数字                 |
-| MySQL 日期与时间                                  | 形如 `"2024-01-02 03:04:05.123456"` 的字符串        |
+| 数据库值                                | JSON 输出                                    |
+| --------------------------------------- | -------------------------------------------- |
+| SQL `NULL`、文本、普通数字              | `null`、字符串与数字                         |
+| 二进制数据                              | 字节数组                                     |
+| 安全范围（±9007199254740991）之外的整数 | 包含数字的字符串                             |
+| 非有限数字                              | `"Infinity"`、`"-Infinity"` 或 `"NaN"`       |
+| PostgreSQL 的 `bigint` 与 `numeric`     | 字符串，数组中同样如此                       |
+| PostgreSQL `json` 或 `jsonb` 中的数字   | 保留 PostgreSQL 返回位数的 JSON 数字         |
+| MySQL 日期与时间                        | 形如 `"2024-01-02 03:04:05.123456"` 的字符串 |
 
 MySQL 的 `CALL` 可以返回多个结果集，它们的行会一起出现在同一个条目里。预编译的 `CALL`，以及 MariaDB 在存储程序之外运行的复合语句（如 `BEGIN NOT ATOMIC … END`、`IF … END IF`）同样如此。
 
@@ -123,9 +151,36 @@ MySQL 的 `CALL` 可以返回多个结果集，它们的行会一起出现在同
 void db migrate [--remote]
 ```
 
-把待应用的迁移应用到本地数据库。要允许破坏性迁移，请在 SQL 文件里单独一行写 `-- void:allow-destructive`。
+把待应用的迁移应用到本地数据库。要允许破坏性迁移，请在 SQL 文件里单独一行写 `-- void:allow-destructive`。在 D1 上，一次迁移中删除并用同名重建一个触发器属于替换，不是破坏性变更。删除触发器属于破坏性变更。触发器主体内部的语句在迁移之后才执行，不计入本次迁移。
 
 传 `--remote` 可以把待应用迁移应用到已保存的目标。托管项目需要先有 Void 登录与关联。直连 Cloudflare 的 D1 项目使用绑定的配置项 migration directory、table 与 pattern，且 D1 绑定必须设置 `migrations_dir`。直连的 PostgreSQL 与 MySQL 项目使用 shell 里的 `DATABASE_URL`。
+
+### 可能删除关联行的迁移
+
+在 D1 上，删除一张表会级联删除引用它、设为 `onDelete: 'cascade'` 的行，并清空 `'set null'` 或 `'set default'` 的引用。迁移无法关闭这个行为：D1 会忽略 `PRAGMA foreign_keys=OFF`。如果一条待应用迁移会以这种方式改动其他表，Void 会拒绝，并说明每个表会发生什么：
+
+```txt
+These pending migrations would change rows in other tables:
+  - 20260410161500_add_default.sql drops users: deletes rows in comments, posts; clears user_id in notes
+```
+
+`void db migrate`、`void db migrate --remote`、开发服务器与 `void deploy` 在应用任何变更之前都会做此检查。如何继续取决于这条迁移：
+
+- **Void 生成的，且还没有任何数据库应用过。** 先把你自己写在这条迁移和之后每条迁移里的 SQL 复制出来，因为再次生成不会把它们带回来。然后删除该 SQL 文件、`meta/` 中的快照、`meta/_journal.json` 中的条目，之后每条迁移同样处理。重新运行 `void db generate`，它会写出[一条保留这些行的迁移](#d1-上的表重建)，再把你自己的 SQL 加回去。
+- **已有同事或其他环境应用过它。** 不要删除或重命名，否则那个数据库会与你的文件不一致。在另一份项目副本中检出添加该迁移的提交，在那里删除文件，然后运行 `void db generate`。再用新 SQL 替换原文件中的 SQL。已经应用过该文件的数据库不会再次运行它。
+- **只在本地需要它。** 如果可以丢掉本地数据，`void db reset` 会把每条迁移应用到一个全新数据库。
+- **你就是要这个变更。** 在 `DROP TABLE` 之前自己动手，只处理引用了被删除行的那些行。没有用户的文章不受删除影响，因此保留下来。整张 `users` 表被删除时，做法如下：
+
+  ```sql
+  DELETE FROM posts WHERE user_id IS NOT NULL;
+  UPDATE notes SET user_id = NULL WHERE user_id IS NOT NULL;
+  ```
+
+  删除文章同时也会删除它们的评论。错误信息会列出丢失行的表，以及被清空的列。
+
+已应用的迁移不做检查；还没有任何迁移的数据库也不检查。级联的 `DELETE` 不会被拒绝。本地只要关联表为空，或没有任何行持有引用，迁移就会运行。Void 看不到远端数据库有多少行、存了什么，因此在远端一律拒绝。同一次运行创建的表初始为空，不计入。
+
+该检查在一个临时 SQLite 数据库中运行你的迁移历史。它会为每张表填入一条虚构行，因此只依赖真实值（例如把已知名称映射为数字）的迁移可能在那里失败。之后 Void 会跳过该检查直接应用它。
 
 ## `void db studio`
 
@@ -178,7 +233,7 @@ NEON_API_KEY=... void db connect --provider neon --name my-app
 void db connect --provider @acme/void-db-provider --region region-id
 ```
 
-该命令把 `DATABASE_URL` 保存到 `.env`。当以已关联的 Void 项目身份认证时，它还会更新加密后的部署用 URL；传 `--local-only` 可跳过这次同步。`neon` 是内置的。其他适配器是项目依赖或本地模块，需从 `void/database-provider` 导出一个 `DatabaseProviderAdapter`。
+该命令把 `DATABASE_URL` 保存到 `.env`。当以已关联的 Void 项目身份认证时，它还会更新加密后的部署用 URL；传 `--local-only` 可跳过这次同步。对于已关联的项目，任何开通动作之前都会先检查已保存的登录信息，并且在更新平台之前先把 URL 存进 `.env`。如果这次更新失败，请运行 `void db set-url`，从 `.env` 里粘贴 URL，而不是再开通一个数据库。`neon` 是内置的。其他适配器是项目依赖或本地模块，需从 `void/database-provider` 导出一个 `DatabaseProviderAdapter`。
 
 由提供方创建的凭据永不打印。对直连 Cloudflare 的部署，请在执行 deploy 的 shell 或 CI 环境里把同一个 URL 配置成受保护的 `DATABASE_URL`。
 

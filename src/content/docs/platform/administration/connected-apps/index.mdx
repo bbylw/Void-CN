@@ -19,7 +19,7 @@ description: 让用户用 Void 账户登录另一个应用，并批准把改动�
 
 应用把用户引导到 Void 的授权页，页面上会显示应用注册名称、运营者、回调 origin 以及申请的权限。登录授权应用读取用户的 ID 与用户名，不提供账户令牌，也不给项目管理权限。
 
-用户可以在 `<平台 API URL>/oauth/connections` 断开应用。访问令牌有效期一小时；应用可以用 refresh token 在用户最初登录后的 30 天内续期。撤销那次登录或停用账户会提前结束访问，应用必须重新请用户登录。
+用户可以在 `<平台 API URL>/oauth/connections` 断开应用。访问令牌有效期一小时；应用可以用 refresh token 续期，直到用户最初登录随平台的[会话时长](/docs/platform/administration/access#会话时长)过期。撤销那次登录或停用账户会提前结束访问，应用必须重新请用户登录。
 
 ## 私有预览
 
@@ -31,7 +31,7 @@ description: 让用户用 Void 账户登录另一个应用，并批准把改动�
 2. 向 `/oauth/preview-deployment-requests` POST `{ project_id, checkpoint, artifact: prepared.artifact }`。用响应里的 `access_token` 与 `approval_id`，按与生产发布相同的资源上传与部署协议继续。
 3. 部署完成后，向 `/oauth/previews/:id/launch` POST，并打开返回的 URL。启动 URL 一分钟后过期且只能使用一次。打开之后需要重新加载预览的 origin。
 
-每个 workspace 都有独立的预览 origin 与资源，且不含生产密钥。预览支持 HTTP 应用，并使用隔离的 D1、KV、R2、AI 与原生 Durable Objects。认证、外部数据库、邮件、定时任务、队列与容器需要走生产发布。查看预览需要当前的用户授权；断开连接或禁用应用会让后续请求被拒绝。预览的写入必须来自该预览自身的 origin。
+每个 workspace 都有独立的预览 origin 与资源，且不含生产密钥。预览应用可以使用 D1、KV、R2、AI、Browser Run 与原生 Durable Objects。如果平台开启了特性开关，每个预览还有自己的开关。认证、外部数据库、邮件、定时任务、队列、Workflow 与容器需要走生产发布。查看预览需要当前的用户授权；断开连接或禁用应用会让后续请求被拒绝。预览的写入必须来自该预览自身的 origin。
 
 Account Access 策略必须允许发往生成的预览 origin 的请求抵达 Void。阻止新 Workers 主机名的策略同样会阻止预览。即便主机名可达，Void 仍然要求有效的预览授权。
 
@@ -76,7 +76,7 @@ Account Access 策略必须允许发往生成的预览 origin 的请求抵达 Vo
 
 把浏览器重定向到返回的 `authorization_url`。用发布的 verifier 与同一个已注册的回调交换它返回的 code。响应包含 `project_id`、`approval_id` 与一个 `deploy:approve` 访问令牌。这一发布流程是 Void 的扩展；在普通登录中申请该 scope 并不会授权部署。
 
-用这个令牌从 `POST /projects/:id/deploy/upload-urls` 获取上传 URL，上传 manifest 中声明的资源，再把 artifact 发给 `POST /projects/:id/deploy`。把 `x-void-deploy-idempotency-key` 设为 `approval_id`。部署使用 Void 的托管部署协议，需要平台部署 Queue。该凭据不能读取密钥、签发项目令牌、删除项目，也不能部署不同的字节。
+用这个令牌从 `POST /projects/:id/deploy/upload-urls` 获取上传 URL，上传 manifest 中声明的资源，再把 artifact 发给 `POST /projects/:id/deploy`。应用也可以通过 `POST /projects/:id/deploy/asset-segment-urls` 以 bundle 形式上传资源，只有 bundle 中的每个资源都已声明时才会为该 bundle 签名。它的 `uploads` 列表按请求顺序排列：每个 bundle 对应一个上传 URL，项目已保存的则为 `null`。在自己的部署把每个资源都对照批准过的 artifact 核验之前，应用上传的任何资源都不会被其他部署复用。把 `x-void-deploy-idempotency-key` 设为 `approval_id`。部署使用 Void 的托管部署协议，需要平台部署 Queue。该凭据不能读取密钥、签发项目令牌、删除项目，也不能部署不同的字节。
 
 以客户端身份调用 `POST /oauth/revoke`，用该连接的访问令牌或 refresh token 即可撤销连接。Void 不签发 OpenID Connect ID token。
 

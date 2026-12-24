@@ -1,0 +1,102 @@
+---
+title: HTTP 头部
+description: Void 设置和读取的 HTTP 头部、各前缀对发送方的含义，以及 Void 会移除哪些头部。
+---
+
+Void 会设置和读取少量自己的 HTTP 头部。你的应用照常读取自己的头部，使用 `c.req.header()` 或 `request.headers`。本页内容不改变这一点。
+
+## 信任级别
+
+Void 头部的前缀表明谁可以发送它，以及 Void 如何处理它：
+
+| 前缀           | 谁可以发送                               | Void 的处理                                                                                                                                                                                                                                                                             |
+| -------------- | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Void-`        | 仅 Void，在头部所声明的事实经过校验之后  | 在你的代码运行之前删除客户端发来的每一份，在响应离开之前删除应用设置的每一份。早于 Void 的 Void 平台只会删除 Void 自己使用的 `Void-` 头部                                                                                                                                               |
+| `X-Void-Auth-` | 持有匹配密钥的调用方                     | 校验密钥后，在你的代码运行之前删除该头部，以及其他携带 Void 密钥的头部                                                                                                                                                                                                                  |
+| `X-Void-`      | 任何人，包括 Void 自己的浏览器代码和 CLI | 作为输入处理，绝不作为任何证明。予以透传，但 `Void-` 头部的旧名称（请求上的 `X-Void-Original-URL`，响应上的 `X-Void-No-Match` 和 `X-Void-Asset-Miss`）以及[携带密钥的头部](#携带密钥的头部)除外，它们会从发往你的应用的每个请求中删除。Void 平台还会移除它自己路由使用的 `X-Void-` 头部 |
+
+Void 在以下位置删除 `Void-` 头部：
+
+- **在 Void 平台上**，dispatch 为每个项目删除，Void 应用和框架应用都一样。
+- **直接部署到 Cloudflare 的 Void 应用、dev server 和 Node server**，在 Void runtime 中删除。
+- **直接部署到 Cloudflare 的框架应用**（例如 Astro 或 TanStack Start）原样接收 `Void-` 头部，因为那里没有 Void 代码删除它们。不要信任它们。
+
+Void 对这些头部的旧名称（例如 `X-Void-Original-URL`）一视同仁。要读取访客身份，使用 [`getAccessIdentity()`](/docs/platform/administration/zero-trust#访客看到什么)，而不是自己读取 `Void-Access-*`。它在 Void 平台之外返回 `null`。
+
+Void 会从每个请求删除所有 `X-Void-Auth-` 头部和[携带密钥的头部](#携带密钥的头部)，先校验、再在应用中间件运行之前。框架应用同样如此，无论在 Void 平台还是直接部署到 Cloudflare：Void 运行在它部署的每个框架 Worker 前面。开发环境下，dev server 会从发往框架应用的每个请求删除自己的 token，但任务和队列触发器除外。
+
+Void 未命名的头部（例如 `Purpose`）保留原名，列在[标准头部](#标准头部)下。
+
+## 应用可以读取的头部
+
+在 Void 平台上，dispatch 校验访客的 Cloudflare Access token，并用以下头部传递身份。[`getAccessIdentity()`](/docs/platform/administration/zero-trust#访客看到什么) 为你读取它们。
+
+| 头部                   | 取值                                      |
+| ---------------------- | ----------------------------------------- |
+| `Void-Access-Email`    | 访客 token 中的邮箱地址                   |
+| `Void-Access-Sub`      | 访客的 Access 用户 ID（`sub` 声明）       |
+| `Void-Access-Name`     | token 中的 `name`，百分号编码。没有时缺失 |
+| `Void-Access-Project`  | Void 校验 token 所属的项目 ID             |
+| `Void-Access-Audience` | 校验该 token 的 Void 托管应用的 AUD 标签  |
+
+当[其他应用调用你的应用](/docs/calling-another-app)时，dispatch 改用以下头部传递调用方。[`getCaller()`](/docs/calling-another-app#调用方是哪个应用) 和 `getAccessIdentity()` 为你读取它们。
+
+| 头部                 | 取值                                                       |
+| -------------------- | ---------------------------------------------------------- |
+| `Void-Caller-Target` | 你的项目 ID。它缺失时 Void 忽略其他 `Void-Caller-` 头部    |
+| `Void-Caller-App`    | 调用方在你的 `callers` 中的名称                            |
+| `Void-Caller-Depth`  | 这是第几个应用调用层级，从 1 开始                          |
+| `Void-Caller-Email`  | 代表某个人的调用中，Void 在调用方请求上校验过的邮箱地址    |
+| `Void-Caller-Sub`    | 代表某个人的调用中，其 Access 用户 ID                      |
+| `Void-Caller-Name`   | 代表某个人的调用中，其名称，百分号编码。token 未携带时缺失 |
+
+对 `callApp()` 的响应中，`Void-App-Error` 在 dispatch 拒绝调用或无法投递时标明错误：`refused` 或 `unavailable`。dispatch 会删除被调用应用设置的任何副本。
+
+## Void 发出的头部
+
+| 头部               | 位置                                                   | 含义                                                                      |
+| ------------------ | ------------------------------------------------------ | ------------------------------------------------------------------------- |
+| `X-Void-Routing`   | dev server 的响应                                      | 命中的路由规则。参见[用 `X-Void-Routing` 调试](/docs/edge/rewrites)       |
+| `X-Void-Event`     | [安全 webhooks](/docs/reference/cli/platform-security) | 事件，例如 `security.findings`                                            |
+| `X-Void-Delivery`  | 安全 webhooks                                          | 同一次投递的每次重试取值相同                                              |
+| `X-Void-Signature` | 安全 webhooks                                          | `t=<seconds>,v1=<hex>`，用 webhook 签名密钥对 `<t>.<body>` 做 HMAC-SHA256 |
+
+## Pages 导航头部
+
+客户端导航期间，Void 的 Pages 客户端用 `X-VoidPages` 和 `X-VoidPages-Version` 请求页面数据，服务端以 JSON 而非 HTML 应答。这些响应在 `Vary` 中列出两个头部。
+
+如果在直接部署到 Cloudflare 的应用前面放置 CDN 或其他缓存，让它按 `X-VoidPages` 和 `X-VoidPages-Version` 区分。否则它可能把页面 JSON 发给请求 HTML 页面的浏览器。Void 平台已经处理这一点。
+
+## 携带密钥的头部
+
+这些头部以当前名称携带密钥。Void 在读取处校验取值，并在中间件运行之前从发往你应用的每个请求删除所有这些头部，无论该处是否校验过。密钥不要进入日志和客户端代码。
+
+| 头部                              | 密钥                                                                      | 发送到                                                                                                                                                       |
+| --------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `x-void-internal`                 | 你的 `CRON_SECRET`                                                        | 直接 Cloudflare 部署上触发[任务](/docs/jobs#部署行为)的 `/__void/scheduled` POST                                                                             |
+| `x-void-internal`                 | Void 平台给应用的项目 token                                               | 来自平台的应用 `/__void/` 路由：绑定调用、队列中转、部署时的定时任务和迁移                                                                                   |
+| `x-void-dev-trigger`              | dev server 的 token，存于 `.void/dev-trigger-token`，包含在它打印的命令中 | dev server，用于触发[任务](/docs/jobs#本地开发)和[队列消费者](/docs/queues#本地开发)或打开[本地收件箱](/docs/email/sending#本地开发)。缺少它的请求返回 `401` |
+| `x-void-restart`                  | dev server 的重启 token                                                   | dev server，重启时来自其自身页面                                                                                                                             |
+| `X-Void-Auth-Person`              | 标注当前请求所属人员的短生命周期授权                                      | 来自 Void 平台的应用，当你的应用[调用其他应用](/docs/calling-another-app)时。`callApp()` 把它交回平台                                                        |
+| `x-void-proxy-internal`           | Void 平台的内部签名                                                       | 平台 API，来自其绑定代理                                                                                                                                     |
+| `X-Void-Platform-Probe`           | Void 平台的健康探测 token                                                 | 平台，来自其安装器                                                                                                                                           |
+| `X-Void-Auth-Setup`               | Void 平台的安装 token                                                     | 平台 API，安装期间                                                                                                                                           |
+| `X-Void-App-Access-Setup`         | Void 平台的应用访问安装 token                                             | 平台 API，为应用配置访问期间                                                                                                                                 |
+| `X-Void-GitHub-Ingress-Proof`     | Void 平台 GitHub 入口的签名                                               | 平台 API，随它转发的每个 GitHub webhook                                                                                                                      |
+| `X-Void-GitHub-Ingress-Timestamp` | 该签名覆盖的时间                                                          | 平台 API，随签名                                                                                                                                             |
+
+`X-Agent-Token` 是构建 agent 访问平台 API 的 token，不会被删除：该 API 后面没有应用，因此该名称留给你的应用自行使用。
+
+## 发送给 Void 的头部
+
+| 头部                            | 含义                                                                                             |
+| ------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `X-Void-Deploy-Idempotency-Key` | 一次部署的重试。[已连接应用](/docs/platform/administration/connected-apps)把它设为 `approval_id` |
+
+## 标准头部
+
+| 头部                      | Void 的处理                                                                                                                |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `Purpose`                 | Void 客户端预取页面数据时发送 `prefetch`。[`c.isPrefetch()`](/docs/pages-routing/loaders) 读取它，响应添加 `Vary: Purpose` |
+| `Cf-Access-Jwt-Assertion` | Cloudflare Access 的 token。Void 在读取处校验其签名和受众。携带它的请求[绕过 ISR 缓存](/docs/edge/revalidation#绕过缓存)   |
+| `x-revalidate`            | 你的应用设置的响应头，用于调整 [ISR](/docs/edge/revalidation) 缓存该响应的时长                                             |

@@ -17,31 +17,31 @@ void deploy --platform cloudflare --preview <name> [--json]
 
 部署到 Void 平台要求先用 `void connect <url>` 建立显式连接。仅有保存的项目 URL 或 `VOID_API_URL` 并不构成连接。在全新 CI 环境里，先运行 `void connect "$VOID_API_URL" --no-login`。
 
-在 Void 平台上，一次已被接受的部署即使 CLI 断开也会继续。CLI 会自动重连并跟进进度。按下 Ctrl+C 只是停止观察；用 `void project cancel` 请求取消，用 `void project status` 查看结果。如果被中断的执行需要恢复，请等它出结果后再部署。
+在 Void 平台上，部署一旦被接受，即使 CLI 断开也会继续。CLI 会重连以显示进度。Ctrl+C 只是停止观察；用 `void project cancel` 请求取消，或用 `void project status` 查看结果。
 
-CLI 会报告进度停滞与自动恢复，并在部署被接受后最多等待 30 分钟。如果超时，部署仍可能继续；在尝试下一次部署之前先用 `void project status` 检查。
+CLI 会报告停滞与恢复，并在部署被接受后最多等待 30 分钟。如果超时，先用 `void project status` 检查，并等当前这次执行完成后再开始下一次部署。
 
 对于已存在的 Void Worker，`void deploy` 可以关联该 Worker 并迁移其根目录的 Cloudflare 配置。第一次部署请只聚焦于已有应用本身。要求与 ISR 缓存的选择见[部署已有的 Worker](/docs/integrations/cloudflare)。
 
 对 Drizzle 项目，部署会执行一次只读的 schema 漂移检查。如果此时应当生成新迁移，部署会停止并提示你运行 `void db generate`、检查迁移、自行提交，然后重新执行 `void deploy`。
 
-| Flag                            | 用途                                                                     |
-| ------------------------------- | ------------------------------------------------------------------------ |
-| `--platform <cloudflare\|void>` | 覆盖 `.void/project.json` 中保存的平台                                   |
-| `--project <name>`              | 按 slug 指定某个 Void 项目；与 `--platform cloudflare` 不能同时使用      |
-| `--dir <path>`                  | 部署一个预先构建好的静态目录（跳过构建）                                 |
-| `--spa`                         | 静态部署时使用 SPA 模式而非 SSG                                          |
-| `--skip-build`                  | 跳过构建步骤；在 Cloudflare 上仅静态/SPA/SSG 部署支持                    |
-| `--skip-migrations`             | 部署时不应用应用或认证的 SQL 迁移；Cloudflare 与 Void 平台均支持         |
-| `--require-email`               | 邮件无法配置时直接失败，而不是不带邮件部署；需要 `--platform cloudflare` |
-| `--provision`                   | 即使所有资源都已存在也重新执行资源开通；需要 `--platform cloudflare`     |
-| `--readiness-attempts <count>`  | 覆盖一次 Cloudflare 部署中[就绪检查的最大次数](#readiness-attempts)      |
-| `--atomic`                      | 对带 Durable Objects 或 Workflows 的已有 Worker，先切流量再检查就绪状态  |
+| Flag                            | 用途                                                                                                                          |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `--platform <cloudflare\|void>` | 覆盖 `.void/project.json` 中保存的平台                                                                                        |
+| `--project <name>`              | 按 slug 指定某个 Void 项目；与 `--platform cloudflare` 不能同时使用                                                           |
+| `--dir <path>`                  | 部署一个预先构建好的静态目录（如 `dist`，跳过构建）；不是项目根目录或 `.void`                                                 |
+| `--spa`                         | 静态部署时使用 SPA 模式而非 SSG                                                                                               |
+| `--skip-build`                  | 跳过构建步骤；在 Cloudflare 上仅静态/SPA/SSG 部署支持                                                                         |
+| `--skip-migrations`             | 部署时不应用应用或认证的 SQL 迁移；Cloudflare 与 Void 平台均支持                                                              |
+| `--require-email`               | 邮件无法配置时直接失败，而不是不带邮件部署；需要 `--platform cloudflare`                                                      |
+| `--provision`                   | 即使所有资源都已存在也重新执行资源开通；需要 `--platform cloudflare`                                                          |
+| `--readiness-attempts <count>`  | 覆盖一次 Cloudflare 部署中[就绪检查的最大次数](#readiness-attempts)                                                           |
+| `--atomic`                      | 对带 Durable Objects 或 Workflows 的已有 Worker，先切流量再检查就绪状态                                                       |
 | `--preview <name>`              | 把静态站点或 SPA 部署到一个 Cloudflare Preview；生产环境不受影响（[详情](#void-deploy---platform-cloudflare---preview-name)） |
-| `--json`                        | 与 `--preview` 一起使用时，在 stdout 打印一个 JSON 对象；其他输出都走 stderr |
-| `--debug`                       | 把结构化部署日志同步输出到 stderr（日志本身也会写入 `~/.void/logs/`）    |
+| `--json`                        | 与 `--preview` 一起使用时，在 stdout 打印一个 JSON 对象；其他输出都走 stderr                                                  |
+| `--debug`                       | 显示构建输出，并把结构化部署日志镜像到 stderr（两者也会写入 `~/.void/logs/`）                                                 |
 
-Void 默认对 Cloudflare 部署使用 staged 发布。当 Cloudflare 无法对某个类变更做 staged 发布时，用 `--atomic` 完成这一次部署。如果这个 Worker 每次都需要原子发布，请在 `void.config.ts` 里设置 `deploy: { cloudflare: { mode: 'atomic' } }`。
+Void 默认对 Cloudflare 部署使用 staged 发布。当 Cloudflare 无法对某个类变更做 staged 发布时，用 `--atomic` 完成这一次部署。如果这个 Worker 每次都需要原子发布，请在 `void.config.ts` 里把 [`deploy.cloudflare.mode`](/docs/config#deploycloudflaremode) 设为 `'atomic'`。原子部署采用 [Cloudflare 的默认 Durable Object 更新策略](/docs/durable-state#部署类迁移)。
 
 当你单独执行迁移，或与预览环境共用同一个数据库时，使用 `--skip-migrations`。代码必须能在数据库当前 schema 上工作。下一次不带该 flag 的部署会应用待处理迁移。
 
@@ -51,7 +51,11 @@ Void 默认对 Cloudflare 部署使用 staged 发布。当 Cloudflare 无法对�
 
 就绪检查次数默认值与全局配置参见 [`deploy.cloudflare.readinessAttempts`](/docs/config#deploycloudflarereadinessattempts)。
 
-每次部署都会向 `~/.void/logs/` 写入一份 JSONL 日志。失败时会打印日志路径与相关信息。用 `--debug` 或 `VOID_DEPLOY_DEBUG=1` 把它同步到 stderr。
+每次部署都会向 `~/.void/logs/` 写入一份 JSONL 日志，构建输出保存在它旁边的 `.build.log` 文件中。Void 只保留最近 100 次部署的日志。部署时构建只显示一行；构建失败会打印完整输出。失败时会打印日志路径与相关信息。用 `--debug` 或 `VOID_DEPLOY_DEBUG=1` 可以在构建运行时看到其输出，并把日志镜像到 stderr。
+
+部署过程中，CLI 会显示当前步骤（如 `3/5`）与已用时间。最终汇总包含每个步骤的耗时。在 Void 平台上，还会看到上传体积。
+
+从项目第二次部署起，CLI 会用最近五次成功部署估算剩余时间，并显示典型构建耗时。预览环境不参与估算，也不会获得估算值。要清空估算，删除 `~/.void/deploy-timings.json`。
 
 不要让凭据出现在构建命令里，请把它们登记为 CI secrets，这样 CI 提供方才能在日志中打码。
 
@@ -80,6 +84,22 @@ VOID_API_URL=https://second.example.com void deploy --platform void --project my
 
 `VOID_API_URL` 决定平台，`--project` 决定该平台的项目。当覆盖的是另一个平台已保存的关联时，必须显式写出项目名。已有的项目关联与部署偏好都不会被改动，即使目标项目是新创建的。`VOID_PROJECT` 以及当前平台上的其他项目同理。在未配置目标的情况下，首次部署仍会关联项目。见[部署到另一个 Void 平台](/docs/deployment)。
 
+### 资源数量与 CLI 版本
+
+在 Void 平台上，静态资源文件超过 5,000 个的部署需要 void CLI 1.19.0 或更高版本（该版本以分片上传文件）。旧版 CLI 在任何上传开始前就会被拒绝，返回 HTTP 426 与如下正文：
+
+```json
+{
+  "error": "cli_outdated",
+  "reason": "asset_segments_required",
+  "message": "This deployment has 20000 assets. Deploying more than 5000 assets needs void CLI 1.19.0 or later, which uploads them in bundles. Upgrade with: npm i -g void@latest",
+  "minVersion": "1.19.0",
+  "clientVersion": "1.18.0"
+}
+```
+
+CLI 会打印 `message` 并以非零状态退出。用 `npm i -g void@latest` 升级后重新部署。5,000 个文件以内，旧版 CLI 仍可使用。
+
 ### 安全提示
 
 在开启了[安全审计](/docs/platform/administration/security-audits)的平台上，输出里会包含扫描状态与仍未处理的紧急问题。此时部署已经上线。这条审计提示不会改变退出码。
@@ -95,25 +115,27 @@ void deploy --platform cloudflare
 void deploy --platform cloudflare --require-email   # 邮件配置不了就失败，而不是不带邮件部署
 ```
 
-Void 会在需要时通过浏览器让你登录，并保存所选账户。在 CI 中请设置 `CLOUDFLARE_API_TOKEN`；如果该 token 能访问多个账户，还要设置 `CLOUDFLARE_ACCOUNT_ID`。
+Void 会在需要时通过浏览器让你登录，并保存所选账户。在 CI 中请设置 `CLOUDFLARE_API_TOKEN`；如果该 token 能访问多个账户，还要设置 `CLOUDFLARE_ACCOUNT_ID`。如果没有提供你想要的账户，请运行 `void cloudflare login`，以能访问该账户的用户身份登录。见[部署到你自己的 Cloudflare 账户](/docs/integrations/cloudflare#部署到你自己的-cloudflare-账户)。
 
-| 选项或配置                     | Cloudflare 行为                                                                                                  |
-| ------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
-| `--dir`、`--spa`               | 通过一个很小的 Worker 与 Workers Assets 部署静态产物                                                             |
-| `--skip-build`                 | 复用已有的静态、SPA 或 SSG 产物；Worker 应用不可用                                                               |
-| `--skip-migrations`            | 跳过数据库迁移；已有的 PostgreSQL/MySQL Hyperdrive 绑定不会仅因跳过 SQL 就要求 `DATABASE_URL`                    |
-| `--project`                    | 不可用；Worker 与账户来自 `void.config.ts` 与 `void.lock.json`                                                   |
-| 具名环境                       | 不可用；请使用顶层的 `cloudflare` 配置                                                                           |
-| `CLOUDFLARE_WORKERS_SUBDOMAIN` | 当 workers.dev 的 Worker 没有预览 URL 时，全新 CI 需要它；部署后会缓存在本地。当 `workers_dev` 为 false 时不生效 |
-| `CF_ACCESS_READINESS_ORIGIN`   | 让 Access 凭据能够访问路由或 Custom Domain 上的就绪检查，例如 `https://app.example.com`                          |
-| `--require-email`              | 当邮件步骤无法执行时（例如 CI 中）宁可失败，也不要在没有邮件的情况下部署                                         |
-| `DATABASE_URL`                 | PostgreSQL 或 MySQL 的开通与迁移要求在部署环境中提供                                                             |
+| 选项或配置                     | Cloudflare 行为                                                                                |
+| ------------------------------ | ---------------------------------------------------------------------------------------------- |
+| `--dir`、`--spa`               | 通过一个很小的 Worker 与 Workers Assets 部署静态产物                                           |
+| `--skip-build`                 | 复用已有的静态、SPA 或 SSG 产物；Worker 应用不可用                                             |
+| `--skip-migrations`            | 跳过数据库迁移；已有的 PostgreSQL/MySQL Hyperdrive 绑定不会仅因跳过 SQL 就要求 `DATABASE_URL`  |
+| `--project`                    | 不可用；Worker 与账户来自 `void.config.ts` 与 `void.lock.json`                                 |
+| 具名环境                       | 不可用；请使用顶层的 `cloudflare` 配置                                                         |
+| `CLOUDFLARE_WORKERS_SUBDOMAIN` | 你的 workers.dev 子域名，用于 Void 无法从 Cloudflare 读取它时。`workers_dev` 为 false 时不生效 |
+| `CF_ACCESS_READINESS_ORIGIN`   | 让 Access 凭据能够访问路由或 Custom Domain 上的就绪检查，例如 `https://app.example.com`        |
+| `--require-email`              | 当邮件步骤无法执行时（例如 CI 中）宁可失败，也不要在没有邮件的情况下部署                       |
+| `DATABASE_URL`                 | PostgreSQL 或 MySQL 的开通与迁移要求在部署环境中提供                                           |
 
 使用过 `--skip-migrations` 之后，直连 Cloudflare 的部署历史会把已应用的迁移状态显示为 unknown。回滚代码不会逆转数据库变更。
 
 使用 API token 时，创建 Worker 需要 **Workers Admin**，更新 Worker 只需 **Workers Editor**。zone 与资源权限见 [Cloudflare CI 凭据](/docs/integrations/cloudflare)。第一次部署后请提交 `void.lock.json`，之后才能在其他机器或 CI 上使用。如果部署过程创建了 `void.config.ts`，请把该文件以及任何 `.gitignore` 变更一并提交。
 
-生产环境的服务端值请用 `void secret put <NAME>` 设置。本地 `.env` 的值永远不会被部署。部署前请运行 `void db generate` 并提交 schema 变更。
+生产环境的服务端值请用 `void secret put <NAME>` 设置。本地 `.env` 的值永远不会被部署。再次部署会保留线上 Worker 上已设置的密钥，并从你的 Cloudflare 配置上传每一个绑定。保留密钥的再次部署目前还不支持 `streaming_tail_consumers` 或图片 URL 转换。部署前请运行 `void db generate` 并提交 schema 变更。
+
+Cloudflare 配置中的 `observability`、`logpush` 与 `tail_consumers` 是 Worker 级设置。Void 在新版本上线后应用它们；发生回滚的部署会恢复前一个版本记录的值。从配置中移除某一项会保留当前值；要断开 tail consumer，请把 `tail_consumers` 设为 `[]`。应用这些设置需要 `void cloudflare login` 或一个 `CLOUDFLARE_API_TOKEN`。全局 API Key（`CLOUDFLARE_API_KEY`）无法应用它们，因此部署会在上传前停止。
 
 Sandbox 需要 [Workers Paid](https://dash.cloudflare.com/?to=/:account/workers/plans)、Docker 以及 Containers 访问权限。API token 需要 Account / Containers: Edit 与 Account / Cloudchamber: Edit。
 

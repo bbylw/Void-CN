@@ -1,102 +1,107 @@
 ---
 title: KV 键值存储
-description: 用 void/kv 的 kv 在 Cloudflare Workers KV 中读写数据。值以 JSON 存储，kv.map() 为集合提供独立的前缀与值类型。
+description: 在 Cloudflare Workers KV 中读写 JSON。为每个集合配置独立的 key 前缀与值类型。
 ---
 
-import Callout from '@/components/docs/Callout.astro';
+在 [Cloudflare Workers KV](https://developers.cloudflare.com/kv/) 中存储一份公开的作者资料，让博客可以按用户名查找。类型化 Map 为每个资料提供相同的值类型与共享的 key 前缀。
+
+## 类型化 Map
+
+```ts
+// src/authors.ts
+import { kv } from 'void/kv';
+
+type Author = { name: string; bio: string };
+export const authors = kv.map<Author>('authors');
+```
+
+作者保存资料时，把它写到用户名名下：
+
+```ts
+await authors.put('alice', { name: 'Alice', bio: 'I write about wildflowers.' });
+```
+
+资料以 JSON 存储在 `authors:alice` 下。从作者路由中读取：
+
+```ts
+// routes/api/authors/[username].ts
+import { defineHandler } from 'void';
+import { authors } from '../../../src/authors';
+
+export const GET = defineHandler(async (c) => {
+  const username = c.req.param('username');
+  const author = username ? await authors.get(username) : null;
+  return author ? c.json(author) : c.notFound();
+});
+```
+
+资料就绪后，`/api/authors/alice` 返回 Alice 的名字与简介；未知用户名返回 `404`。用 `authors.list()` 列举去掉 `authors:` 前缀后的用户名，或用 `authors.delete('alice')` 删除资料。
 
 ## 基本操作
 
-### 读取
+### 写入
+
+对于一次性的 key，直接用 `kv`。例如把公开的作者数量缓存一小时：
 
 ```ts
 import { kv } from 'void/kv';
 
-const user = await kv.get<User>('user:123');
-// User | null
+await kv.put('stats:authors', 12, { ttl: 3600 });
 ```
 
-<Callout type="info" title="JSON 解析">
-  值会被自动解析为 JSON。如果存储的值不是合法 JSON，则返回原始字符串。
-</Callout>
+`ttl` 是以秒为单位的时长。要让 key 在某个具体时间过期，改为传 `expiration`，即 Unix 时间戳（秒）。
 
-### 写入
+### 读取
 
 ```ts
-await kv.put('user:123', { name: 'Alice', role: 'admin' });
+const count = await kv.get<number>('stats:authors');
 ```
 
-`get()` 会保留你用 `put()` 存储时的类型，包括 `"123"` 和 `"null"` 这样的字符串。
+缺失或已过期的 key 返回 `null`。Void 在读取时解码 JSON，因此存进去的数字仍是数字，存进去的字符串（如 `"123"`）仍是字符串。如果另一个客户端写入了不是合法 JSON 的纯文本，Void 返回原始字符串。
 
-添加 TTL（秒）或绝对过期时间（Unix 时间戳）：
+### 批量读取多个 key
+
+要展示一篇文章的所有评论者，把他们的用户名作为数组传入。Void 在一次 KV 调用中读取，而不是每个作者一次调用：
 
 ```ts
-await kv.put('session:abc', sessionData, { ttl: 3600 });
-await kv.put('token:xyz', tokenData, { expiration: 1700000000 });
+const commenters = await authors.get(['alice', 'bob', 'carol']);
+const alice = commenters.get('alice'); // Author | null
 ```
 
-为 key 附加元数据：
-
-```ts
-await kv.put('user:123', userData, {
-  metadata: { updatedBy: 'admin' },
-});
-```
+结果是从每个用户名到其资料的 `Map`。缺失的用户名映射为 `null`。`kv.get<T>()` 同样接受数组。Cloudflare 每次调用最多读取 100 个 key，因此 Void 会把更长的列表拆成 100 个 key 的多次调用，并返回一个 `Map`。在[远程开发](/docs/remote-dev)中，代理仍用单独的请求读取每个 key。
 
 ### 删除
 
 ```ts
-await kv.delete('user:123');
+await kv.delete('stats:authors');
 ```
 
 ### 列举
 
-```ts
-const result = await kv.list({ prefix: 'user:' });
-// { keys: [{ name: "user:1" }, { name: "user:2" }], list_complete: true }
-```
-
-用 `limit` 与 `cursor` 分页：
+要直接分页浏览作者 key，使用完整前缀。把返回的 cursor 传给下一页：
 
 ```ts
-const page = await kv.list({ prefix: 'user:', limit: 100 });
+const page = await kv.list({ prefix: 'authors:', limit: 100 });
 if (!page.list_complete) {
-  const next = await kv.list({ prefix: 'user:', limit: 100, cursor: page.cursor });
+  const next = await kv.list({ prefix: 'authors:', limit: 100, cursor: page.cursor });
 }
 ```
 
 ### 带元数据读取
 
-```ts
-const result = await kv.getWithMetadata<User, { updatedBy: string }>('user:123');
-// { value: User | null, metadata: { updatedBy: string } | null }
-```
-
-## 类型化 Map
-
-对于同类型的集合，用 `kv.map()` 创建一个带作用域、带类型且自动加前缀的客户端：
+如果需要知道某个值是什么时候计算的，写入时附带元数据：
 
 ```ts
-const sessions = kv.map<Session>('sessions');
+await kv.put('stats:authors', 12, {
+  ttl: 3600,
+  metadata: { updatedAt: new Date().toISOString() },
+});
 
-await sessions.put('abc', { userId: 1, token: '...' }, { ttl: 3600 });
-// KV key: "sessions:abc"
-
-const session = await sessions.get('abc');
-// Session | null
-
-await sessions.delete('abc');
+const { value, metadata } = await kv.getWithMetadata<number, { updatedAt: string }>(
+  'stats:authors',
+);
 ```
 
-Map 会自动为所有 key 加上 `"sessions:"` 前缀，并在列举时去掉该前缀：
+`value` 与 `metadata` 都可以为 null。类型化 Map 也接受元数据。对于 `authors.getWithMetadata<M>()`，Map 已经提供了值类型，你只需传入元数据类型 `M`。
 
-```ts
-const result = await sessions.list();
-// keys: [{ name: "abc" }, { name: "def" }]（前缀已被去除）
-```
-
-Map 与基础客户端方法完全相同（`get`、`put`、`delete`、`list`、`getWithMetadata`），只是值类型被固定且前缀自动处理。
-
-<Callout type="tip">
-  需要超出这个客户端能力的操作时，在路由处理器中访问原始的 `KVNamespace`：`c.env.KV`。
-</Callout>
+需要超出这个客户端能力的操作时，在路由处理器中访问原始的 `KVNamespace`：`c.env.KV`。

@@ -9,10 +9,12 @@ description: 通过 Cloudflare Hyperdrive 连接 MySQL，再用 Drizzle 查询�
 
 在 `void.config.ts` 中设置方言：
 
-```json
-{
-  "database": "mysql"
-}
+```ts
+import { defineConfig } from 'void/config';
+
+export default defineConfig({
+  database: 'mysql',
+});
 ```
 
 为本地开发添加直连地址：
@@ -39,13 +41,15 @@ export const messages = mysqlTable('messages', {
 
 ## 迁移
 
-使用常规流程：
+改完 `db/schema.ts` 后，生成 SQL、在本地应用，再部署：
 
 ```sh
 void db generate
 void db migrate
 void deploy
 ```
+
+`void db generate` 不创建触发器。请用 [`void gen migration`](/docs/reference/cli/generate) 在迁移中手写触发器，每条语句之后加一行 `--> statement-breakpoint`。
 
 ### 认证日期列
 
@@ -57,11 +61,15 @@ void deploy
 
 直连 Cloudflare 部署时，请在运行 `void deploy --platform cloudflare` 的 shell 中导出生产环境的 `DATABASE_URL`。Void 用它来创建 Hyperdrive，并在上传 Worker 之前应用已签入的待处理迁移；它不会被写入 Worker 配置。
 
-同一时间只有一个迁移过程会改动数据库，无论它来自 `void db migrate`、`void db reset`、`void db seed` 在加载数据前执行的重置、`void deploy --platform cloudflare`，还是任何使用该数据库的项目的 `void deploy`。Better Auth 的表改动也在同一个过程内执行。另一个过程会等待它：用 `DATABASE_URL` 连接的命令最长等待约 20 秒，部署到 Void 平台的 `void deploy` 最长约 2 分钟，之后报错停下并提示你重试。
+如果两条命令尝试迁移同一个数据库，其中一条会等待另一条。这包括来自不同项目的部署、`void db migrate`、`void db reset`、`void db seed` 加载数据前的重置，以及 Better Auth 的表改动。
+
+使用 `DATABASE_URL` 的命令等待约 20 秒；部署到 Void 平台的命令等待约两分钟。等待超时后，让前一个过程完成再重试。
 
 ### 失败的迁移
 
-每个迁移文件都在一个事务里执行，因此只改动数据的文件失败时数据库保持不变。在分片的 Vitess keyspace 上（例如分片的 PlanetScale 数据库），某个分片提交失败并不会撤销已经提交的分片。MySQL 会立即提交 `CREATE TABLE`、`ALTER TABLE` 这类 schema 变更，所以含 schema 变更的文件中途失败时，它之前已执行的语句会保留下来。错误信息会指出失败的文件名。
+迁移失败时，错误信息会指出文件名。单分片下，只改动数据的迁移会回滚。MySQL 会立即提交 `CREATE TABLE`、`ALTER TABLE` 这类 schema 变更，所以失败文件中较早的语句可能仍然生效。
+
+在分片的 Vitess keyspace 上（包括分片的 PlanetScale 数据库），还要检查哪些分片已经提交。某个分片提交失败，并不会撤销其他分片上已成功的提交。
 
 要恢复，请撤销已经应用的语句，修好该文件，然后再次运行 `void db migrate` 或 `void deploy`：
 

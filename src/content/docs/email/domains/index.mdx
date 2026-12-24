@@ -99,7 +99,7 @@ Cloudflare 的 catch-all 只覆盖 zone 顶点域名。在子域名上，`_defau
 
 已属于其他 Worker 或转发服务的现有规则会保持原样。如果你自己维护 `cloudflare.addresses`，请按清单操作，而不要把它和自动邮件配置混用。
 
-删除某个处理器之后，检查被报告出的过期地址，并按需设置 `cloudflare.addresses`。删除路由规则需要在交互式终端中确认。
+删除某个处理器之后，检查被报告出的过期地址，并按需设置 `cloudflare.addresses`。部署永远不会删除路由规则，也不会接管另一条规则路由的地址；它会停止并列出这些规则。请在 Cloudflare 控制台的 **Email** > **Email Routing** > **Routing rules** 下删除它们，或者把它们的地址保留在 `cloudflare.addresses` 中，然后重新部署。
 
 要彻底移除所有邮件配置，请在 `void.lock.json` 的 `resolved` 中删除 `addresses`、`send_email` 与 `vars.__VOID_EMAIL_FROM`，删除 `void.config.ts` 中对应的覆盖项，并在 Cloudflare 中删除路由规则。
 

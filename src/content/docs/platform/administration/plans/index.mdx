@@ -12,6 +12,31 @@ void platform config plans
 
 选择一个计划来查看或编辑，把它复制成新计划，或指定新账户的默认计划。改动不需要重新部署应用或平台。
 
+## 注册默认
+
+全新安装会把 `standard` 套餐分配给新账户。它拥有 `pro` 的限额，另外每个账户 20 个项目、每个项目 20 个 D1、KV、R2 与 Queue 资源：
+
+- 每账户每月：1 亿次请求、500,000 AI neuron、200 沙箱小时、20 Browser Run 小时与 50,000 次图片转换。
+- 每次调用：默认 50 ms CPU，应用申请时最高 30 秒，1,000 个子请求。
+- 每天 3,000 次部署、保留 25 个部署、10 个并发沙箱、3 个并发构建，最长 15 分钟。
+
+第一位管理员也从 `standard` 开始。要放宽自己的限额，用 `void platform user plan <user-id> custom --yes` 把账户移到 `custom`。
+
+`custom` 套餐没有限额。在 `standard` 出现之前已有账户的安装，注册默认仍是 `custom`，每个账户保留自己的套餐。要在该安装上限制新账户，把 `standard` 设为默认：
+
+```sh
+void platform config plans default standard --yes
+```
+
+如果在 `standard` 出现之前就保存过套餐改动，目录里还没有它。重置会把这个内置套餐连同当前限额加回，后续版本会持续更新其默认值。然后再把它设为默认：
+
+```sh
+void platform config plans reset standard --yes
+void platform config plans default standard --yes
+```
+
+如果目录里已有一个你自己创建、ID 为 `standard` 的套餐，升级会保留它不变。重置会把它的限额替换为内置值；预览会显示差异。
+
 ## 使用后台
 
 打开 **Plans** 可以看到每个计划的稳定 ID、账户数量与注册默认值。用 **Add plan** 复制一个已有计划，或用 **Edit** 修改它的显示名称、限额、构建规格、是否允许短项目 slug，以及 [AI Gateway 日志默认值](#ai-gateway-日志)。
@@ -68,21 +93,42 @@ void platform config plans set team --file team-plan.json --yes
 | 设置                             | 含义                                                     |
 | -------------------------------- | -------------------------------------------------------- |
 | `requestsPerMonth`               | 每个账户账期内的应用请求数                               |
-| `cpuMsPerRequest`                | 每个应用请求默认的 CPU 毫秒数                            |
+| `cpuMsPerRequest`                | 每次应用调用默认的 CPU 毫秒数                            |
 | `maxCpuMsPerRequest`             | 应用能申请的最高 CPU 上限                                |
-| `subRequestsPerInvocation`       | 每次调用的子请求数                                       |
+| `subRequestsPerInvocation`       | 每次应用调用的子请求数                                   |
 | `deploysPerDay`                  | 每天的部署次数                                           |
 | `aiNeuronsPerMonth`              | 每个账户账期内的 AI neuron 数                            |
-| `retainedDeployments`            | 保留的 Worker 部署数                                     |
+| `retainedDeployments`            | 保留的 Worker 版本。达到上限时仍保留上一个活跃版本。     |
 | `sandboxRuntimeSecondsPerMonth`  | 每个账户账期内的 Sandbox 运行秒数                        |
 | `sandboxMaxConcurrentInstances`  | 同时运行的 Sandbox 实例数                                |
+| `sandboxMaxSnapshots`            | 项目保留的沙箱快照数                                     |
+| `sandboxMaxSnapshotBytes`        | 项目保留的沙箱快照总字节数                               |
 | `workflowsPerProject`            | 每个项目可开通的 Workflow 定义数                         |
 | `workflowSchedulesPerProject`    | 一个项目所有定义加起来的重复 Workflow cron 表达式总数    |
 | `workflowMaxConcurrentInstances` | 每个项目可准入的未完成 Workflow 实例数，含休眠与暂停实例 |
 | `browserRuntimeSecondsPerMonth`  | 每个账户账期内的 Browser Run 秒数                        |
 | `browserRequestsPer10Seconds`    | 每个应用每 10 秒的 Browser Run 请求数                    |
+| `imageTransformationsPerMonth`   | 每账户账期内的 Cloudflare Images 转换次数                |
 | `concurrentBuilds`               | 同时进行的构建数                                         |
 | `buildTimeoutMinutes`            | 构建超时（分钟）                                         |
+| `maxProjects`                    | 账户拥有的项目数，不含预览                               |
+| `resourcesPerProject`            | 项目开通的 D1 数据库、KV 命名空间、R2 桶与 Queue 数      |
+
+### AI neuron 限额
+
+Void 每 15 分钟从 AI Gateway 分析读取每个账户的 AI 用量。它使用运行时令牌，需要 **Account → Account Analytics → Read**（[令牌权限](/docs/platform/installation/credentials#cloudflare-api-令牌)）。如果某个账期内读取失败，Void 保留账户上一次用量与所有 AI 封锁，记录错误并稍后重试。新账期仍会解除上一账期的封锁。
+
+### 沙箱限额
+
+正在运行的沙箱约每 30 秒检查一次所属账户的套餐、停用状态与运行时预算。其操作在 15 秒内沿用上次检查结果，不重复检查。因此停用或预算耗尽会在约 30 秒内停止运行中的沙箱，约 15 秒内阻止新操作。
+
+如果检查无法到达平台（例如超时或数据库故障），沙箱继续运行并重试。自上次成功检查起失败约 60 秒后停止。明确的拒绝总是立即停止它。
+
+每个项目有一个沙箱控制器。`void platform upgrade` 之后，应用的下一次部署会更新控制器，其沙箱遵循上述时序。
+
+[沙箱快照](/docs/sandboxes#快照)存放在平台的 Cloudflare 账户中，属于产生快照的项目。`sandboxMaxSnapshots` 限制项目保留的快照数，默认 10；`sandboxMaxSnapshotBytes` 限制总大小，默认 20 GB。超过任一限额的快照以 `SandboxLimitError` 失败；会超出大小限额的快照会被删除。调低限额会保留已有快照，但项目在降到限额以下之前不能再拍摄。应用删除快照或项目被删除时，平台随之删除项目快照；Cloudflare 会在快照拍摄或上次恢复 30 天后删除它。
+
+把 `sandboxMaxSnapshots` 或 `sandboxMaxSnapshotBytes` 设为非默认值的套餐，会阻止[回滚](/docs/platform/installation/maintenance#升级平台)到这些限额出现之前的运行时。
 
 ### Workflow 限额
 
@@ -90,24 +136,40 @@ void platform config plans set team --file team-plan.json --yes
 
 每个项目默认的 Workflow 限额：
 
-| 计划         | 定义数 | 重复计划 | 并发实例 |
-| ------------ | -----: | -------: | -------: |
-| 免费         |      3 |        1 |        5 |
-| Solo         |     12 |        3 |       25 |
-| Pro          |     32 |       10 |      100 |
-| 赞助与自定义 | 不限制 |   不限制 |   不限制 |
+| 计划            | 定义数 | 重复计划 | 并发实例 |
+| --------------- | -----: | -------: | -------: |
+| 免费            |      3 |        1 |        5 |
+| Solo            |     12 |        3 |       25 |
+| Pro 与 Standard |     32 |       10 |      100 |
+| 赞助与自定义    | 不限制 |   不限制 |   不限制 |
 
 重复计划限额按每个 cron 表达式计数，覆盖项目中的所有 Workflow，回滚时也一样。调低实例限额会让正在运行的实例运行完毕。每个开通的定义还会占用安装所在 [Cloudflare 账户限额](https://developers.cloudflare.com/workers/platform/limits/#account-plan-limits) 中的一个 Worker。
 
-项目达到限额时想替换一个定义，请提高限额，或先部署它的移除。当活跃与保留的部署都不再引用旧 Workflow，且它的 Cloudflare 实例与结果已过期之后，Void 就能回收这个名额。
+要在定义达到限额时替换 Workflow，先移除它并部署。在默认 Free 套餐下，再不带该 Workflow 部署一次，让最后一个使用它的版本离开回滚保留。保留更多版本的套餐可能需要更多次部署。当没有保留版本使用旧 Workflow、且其 Cloudflare 实例与结果已过期后，再部署替代版本。如果你的套餐保留全部部署，也可以改为提高定义限额。
+
+### 项目限额
+
+`maxProjects` 在账户创建项目、以及管理员把项目转移给该账户时检查。预览有自己的限额，正在删除中的项目不计入。调低限额会保留账户已有项目，但在降到限额以下之前不能再创建或接收项目。
+
+内置 `standard` 套餐允许 20 个项目。其他内置套餐与你自己创建的套餐（包括你命名为 `standard` 的）除非另行设置，否则没有项目限额。
+
+### 资源限额
+
+`resourcesPerProject` 统计项目的 D1 数据库、KV 命名空间、R2 桶与 Queue。会开通更多资源的部署在开通任何资源之前就被拒绝。资源随项目保留直到项目删除，因此应用已不再绑定的资源仍然计数。已超过调低后限额的项目，只要不新增资源就可以继续部署。
+
+内置 `standard` 套餐每个项目允许 20 个资源。其他套餐除非设置，否则没有资源限额。
+
+把 `maxProjects` 或 `resourcesPerProject` 设为非默认值的套餐，会阻止[回滚](/docs/platform/installation/maintenance#升级平台)到这些限额出现之前的运行时。
 
 ### 构建与运行时限额
+
+CPU 与子请求限额作用于应用代码的每一次调用：请求、定时 job 运行、队列批次、Workflow 步骤、收到的邮件，以及新版本上线前部署运行的就绪检查与预渲染。部署迁移每次部署运行一次，不受这些限额约束。套餐改动立即作用于正在运行的应用，包括其队列消费者。
 
 `cpuMsPerRequest` 不能超过 `maxCpuMsPerRequest`；默认 CPU 上限设为不限制时，上限也必须是不限制。构建实例规格有 `standard-3`（2 vCPU、8 GiB）与 `standard-4`（4 vCPU、12 GiB）。新的构建使用新的规格与超时，正在运行的构建沿用它们已记录的设置。
 
 更完整的文件还可以设置 `"allowShortSlugs": true` 来允许五个字符及以内的项目 slug，或设为 `false` 要求今后使用更长的 slug。已有项目的 URL 会保留。复制计划会继承这项设置；内置的 `free` 计划关闭它，其余内置计划开启它。
 
-D1、R2、KV 显示的存储数值仅供参考，不能作为强制配额编辑。静态部署沿用它们已有的保留策略。
+套餐没有存储限额。更早版本展示过 D1、R2、KV 的存储数值，但从未强制执行；包含这些数值的已保存套餐仍可加载，数值会被丢弃。静态部署沿用它们已有的保留策略。
 
 预览会显示受影响的账户数量，并抽查是否有账户已经超过建议的配额。调低配额可能限制已有应用，包括抽查样本之外的账户。用量历史与账期都会保留，因此改计划不会重置用量。管理员手动执行的停用继续生效。
 
@@ -123,6 +185,10 @@ D1、R2、KV 显示的存储数值仅供参考，不能作为强制配额编辑�
 | `sponsored`      | 不限制               | 300                  |
 | `custom`         | 不限制               | 不限制               |
 | 其它已保存的计划 | 3 小时               | 300                  |
+
+在启用 [Images](/docs/images) 的平台上，每次 `output()` 调用计为一次转换。Cloudflare 对重复的转换每月只计费一次，因此平台计数会多于 Cloudflare 计费。已有套餐在升级时获得这些默认值：`free` 1,000、`solo` 10,000、`pro` 50,000，`sponsored` 与 `custom` 不限制。其他已保存套餐为 1,000。
+
+每个项目的转换都运行在平台的 Cloudflare 账户上，共享其 Images 额度。Images Free 每月跨所有项目包含 5,000 次唯一转换，因此几个默认限额下的 `free` 账户就可能耗尽所有人的额度。此后新的转换会失败，直到账期结束。在启用 Images 之前，请先[升级到 Images Paid](https://developers.cloudflare.com/images/pricing/)，或调低限额。
 
 ## AI Gateway 日志
 
@@ -141,7 +207,7 @@ void platform config plans set team --file team-plan.json --yes
 
 `metadata` 保留请求详情但不含提示词与响应。用 `off` 不记录日志条目，用 `full` 记录提示词与响应，或用 `inherit` 遵循 gateway 自身的设置。全新安装上的 gateway 会记录提示词与响应。这些设置的完整范围见 [AI Gateway 日志](/docs/reference/cli/platform-users)。
 
-不写 `aiLogging` 会保留计划的当前值。项目[自己的日志设置](/docs/platform/administration/projects)会覆盖计划默认值。如果某账户所属的计划在目录中已不存在，它遵循注册默认计划。
+不写 `aiLogging` 会保留计划的当前值。项目[自己的日志设置](/docs/platform/administration/projects#ai-日志)会覆盖计划默认值。如果某账户所属的计划在目录中已不存在，它遵循注册默认计划。
 
 预览会显示新旧默认值，以及受影响的项目数量。应用之后，CLI 会发布这次改动并报告新请求预计何时生效：
 
@@ -186,7 +252,7 @@ void platform config plans remove team --replacement pro --plan
 void platform config plans remove team --replacement pro --yes
 ```
 
-移除默认计划同样必须指定接替计划。既不是默认计划、又没有被使用的计划可以直接移除。账户转移到接替计划后保留自己的用量。用 `void platform config plans reset <plan-id>` 可把内置计划的限额与构建规格恢复为原值；自定义计划没有内置的重置值。
+移除默认计划同样必须指定接替计划。既不是默认计划、又没有被使用的计划可以直接移除。账户转移到接替计划后保留自己的用量。用 `void platform config plans reset <plan-id>` 可把内置计划的限额与构建规格恢复为原值，它同时会把目录中缺失的内置套餐补回；自定义计划没有内置的重置值。
 
 移除评审会在你确认之前，显示接替计划及其限额、构建规格、短 slug 权限上的变化。
 

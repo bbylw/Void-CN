@@ -1,0 +1,267 @@
+---
+title: 用 Void CLI 安装
+description: 在终端或 CI 中预览并安装 Void 平台，然后配置登录方式与应用访问权限。
+---
+
+import Callout from '@/components/docs/Callout.astro';
+
+用 `void platform install` 预览 Void 将创建的资源，选择团队的登录方式，并在你的 Cloudflare 账户中安装平台。你也可以[从 CI 安装](/docs/platform/installation/ci)，或使用 [Void 浏览器安装器](/docs/self-hosted-platform)。
+
+## 预览安装
+
+先对照[前置条件](/docs/platform/installation/prerequisites)检查你的 Cloudflare 账户与数据库。在 Node.js 24.22+ 或 26.12+ 下安装 CLI，并运行一次只读预览。
+
+```bash
+pnpm add --global void
+void platform install --plan
+```
+
+按提示登录 Cloudflare。选择你的账户和一个未被使用的安装名。例如 `team` 会创建 `void-team-api`、`void-team-proxy` 这类资源。预览会把你的选择保存在本地，不会改动账户，也不需要运行时密钥。
+
+选择 `workers.dev` 可以不配置 DNS 直接试用平台。域名安装则把 `example.app` 换成你的域名。按回车接受建议的 zone 或显示名。
+
+| 提示项                                  | 回答                               |
+| --------------------------------------- | ---------------------------------- |
+| Installation name                       | 一个短名字，例如 `team`            |
+| Application base domain                 | 你的域名，例如 `example.app`       |
+| Cloudflare zone                         | 同一个域名                         |
+| Platform display name                   | 团队能认出来的任意名字             |
+| Optional custom API hostname            | 留空以使用 `workers.dev`           |
+| Dedicate all unmatched traffic to Void? | 仅当整个 zone 都归属本平台时选 Yes |
+
+你也可以在预览安装时直接指定域名或测试模式。运行下面其中一条命令：
+
+```bash
+void platform install --application-domain example.app --plan
+void platform install --workers-dev --plan
+```
+
+`--workers-dev` 不能与 `--application-domain`、`--zone` 或 `--dedicated-zone` 同时使用。
+
+核对拟议的变更与你需要准备的[凭据清单](/docs/platform/installation/credentials)。拿到[数据库 URL](/docs/platform/installation/prerequisites)和凭据后，[应用已保存的计划](#安装平台)。
+
+## 安装平台
+
+如果你想[启用邮件](/docs/platform/installation/credentials)、[启用 Artifacts](/docs/platform/installation/credentials)、[启用 AI Search](/docs/platform/installation/credentials)、[限制运行时日志](#选择运行时日志记录什么)或[选择 R2 存储位置](#选择默认存储位置)，请在应用计划之前先核对这些设置。
+
+运行预览打印出的命令，或交互式选择已保存的计划。
+
+```bash
+void platform install
+```
+
+Void 会再次检查当前的 Cloudflare 资源。核对刷新后的计划，并确认 **Apply this plan?** 继续。按提示提供 [Cloudflare API 令牌](/docs/platform/installation/credentials)与其他凭据。
+
+要在不使用已保存计划的情况下开始一次新的测试安装，运行 `void platform install --workers-dev`。
+
+<Callout type="info" title="在 shell 中复用已有的管理令牌">
+
+设置 `CLOUDFLARE_API_TOKEN` 即可用已有令牌替代提示输入。在 Bash 或 zsh 中，用不显示值、也不把它写入命令历史的方式读取：
+
+```bash
+printf 'Cloudflare management API token: '
+read -rs CLOUDFLARE_API_TOKEN
+printf '\n'
+export CLOUDFLARE_API_TOKEN
+void platform install
+```
+
+在 PowerShell 中：
+
+```powershell
+$env:CLOUDFLARE_API_TOKEN = [System.Net.NetworkCredential]::new('', (Read-Host 'Cloudflare management API token' -AsSecureString)).Password
+void platform install
+```
+
+</Callout>
+
+如果你取消 setup，安装器会保存你的选择供下次使用，包括认证配置文件与自定义运行时的路径。计划中不含任何密钥。如果已保存的计划无法读取，`void platform install` 会带着标注其文件名的警告跳过它。删掉那个文件，或再带一次 `--plan` 运行安装以替换它。
+
+## 配置登录
+
+选择团队的登录方式以及[谁能访问已部署的应用](#选择谁能访问应用)。你可以配合任意一种登录方式启用 Cloudflare Access 保护。
+
+### 选择登录方式
+
+选择一个或多个提供方。GitHub 与 Cloudflare Access 按下面的提供方说明操作。
+
+对于 Google，创建一个 OAuth client 并注册打印出的回调 URL。你可以把它限制到指定的 Google Workspace 域名。对于 OIDC，提供 issuer URL、client ID 与 client secret。
+
+当已配置的企业策略应当允许同事自动创建账户、无需逐个邀请时，选择 **Company-approved users**。安装器会对限定到 Workspace 域名的 Google 以及 Cloudflare Access 提供这一项。它不询问 OIDC 组，因此在没有 Access 保护时，纯 OIDC 安装只提供受邀注册或公开注册。要在 OIDC 上使用企业注册，请在 `--auth-config` 文件中设置 `requiredGroups`，或在安装后[添加一个组](/docs/platform/administration/access)。
+
+使用可配置 setup 时，安装会打印一个一次性 setup 码和一个 `/setup` URL。输入该码，用选定的管理员方式完成认证，并在确认其管理员角色前核对该身份。这种方式会被启用；其余勾选的方式会作为待处理配置保存下来，等你在 Settings 里测试并启用。纯 Google 或纯 OIDC 的安装不需要任何 GitHub 账户。
+
+脚本场景请传入 `--auth-config <path>`，其中放非机密配置，密钥用环境变量引用。例如：
+
+```json
+{
+  "connections": [
+    {
+      "configuration": {
+        "id": "google",
+        "kind": "google",
+        "label": "Company Google",
+        "clientId": "your-google-client-id",
+        "allowedDomains": ["example.com"]
+      },
+      "clientSecretEnv": "GOOGLE_CLIENT_SECRET"
+    }
+  ],
+  "administratorConnectionId": "google",
+  "admission": {
+    "mode": "company",
+    "connections": ["google"],
+    "access": false
+  }
+}
+```
+
+要通过 OIDC 登录使用企业注册，请给该连接加上 `"requiredGroups": ["employees"]`，组由你身份提供方的管理员掌控。Void 拒绝没有该组的 OIDC 企业注册，否则 issuer 处的任意账户都可以加入。
+
+`--plan` 会读取这份配置，而不需要被引用的那个 secret。真正应用安装时，请通过你的密钥管理器提供该 secret。
+
+### Cloudflare Access
+
+可以选择 Access 登录、平台保护，或两者都选。保护也可以与 GitHub 或其他登录方式搭配使用。在「企业批准注册」模式下，通过了企业准入的同事即使 GitHub 邮箱与公司邮箱不同，也能用 GitHub 创建一个普通账户。
+
+你的身份提供方决定员工如何登录，例如通过 Okta 或 Google Workspace。你的 Access 策略决定谁能访问平台，以及适用哪些 MFA 或设备要求。
+
+自动 setup 会使用已有的 Zero Trust 组织、选定的身份提供方与既有的企业策略。Void 会创建专用应用和一个受限范围的服务令牌，用于受保护的安装检查。它会保留你的企业策略，包括设备与 MFA 要求。
+
+如果没有合适的策略，请在策略列表中选择 **Allow my company's email domain** 并输入你的域名。Void 会在你的账户里创建那条 Allow 策略并保留下来供复用；你之后可以在 Cloudflare 里给它加 MFA 或设备规则。若要身份提供方组或其他规则，选择 **Create in Cloudflare** 并按打印出的步骤操作。
+
+一条 Allow 策略必须写明谁可以登录：邮箱、邮箱域名或列表、身份提供方组（Okta、Microsoft Entra ID、Google Workspace、GitHub organization 或 SAML）、认证上下文、某个 Cloudflare 账户的成员，或由它们构成的 Access group。Microsoft Entra ID 组与认证上下文只有来自你所选身份提供方时才计入。某个登录方式计入的条件是：它属于你选中的身份提供方之一，并使用 Cloudflare 为企业目录提供的连接器——Microsoft Entra ID、Okta、OneLogin、PingOne、Centrify、Google Workspace，或开启了 **Restrict to account members** 的 Cloudflare 登录。允许所有人、任意服务令牌或绕过 Access 的策略会被拒绝；仅依赖一次性 PIN、公开登录（例如 GitHub），或用通用 **OpenID Connect** / **SAML** 选项添加的登录（哪怕它前面就是你的企业目录）的策略同样会被拒绝。对于通用登录，Void 无法判断谁能登录；请在那条策略里加一条 Require 规则，例如 **Emails ending in** 你的公司域名。
+
+setup 凭据需要在身份所在账户里具备 **Access: Apps and Policies Write** 与 **Access: Organizations, Identity Providers, and Groups Read**。创建保护还需要 **Access: Service Tokens Write**。若在安装所在账户里完成 setup，最初的管理令牌链接就包含这些权限。Void 会在开通资源前检查 Access 的读取能力，并在 Access setup 期间复用那个管理令牌，因此你不需要第二个 API 令牌。对于位于另一个账户的应用，在被要求时提供限定到那个身份账户的令牌。Void 只会在 Access setup 用它成功后才保存你输入的令牌；当 Cloudflare 在 Void 检查 Access 读取时拒绝了已保存的令牌，Void 会再向你索取一个新的。脚本可以通过 `VOID_PLATFORM_ACCESS_SETUP_TOKEN` 提供显式覆盖。平台的运行时令牌不需要 Access 管理权限。参见 Cloudflare 的 [Access API](https://developers.cloudflare.com/api/resources/zero_trust/subresources/access/subresources/applications/) 与[服务令牌权限](https://developers.cloudflare.com/api/resources/zero_trust/subresources/access/subresources/service_tokens/methods/create/)。
+
+要把 Access setup 自动化，在认证配置文件中加入：
+
+```json
+{
+  "protection": true,
+  "cloudflareAccess": {
+    "mode": "create",
+    "identityProviderIds": ["your-company-identity-provider-id"],
+    "policyIds": ["your-company-allow-policy-id"]
+  }
+}
+```
+
+请保留上面示例中文件的 `connections` 列表；或者使用一条 `{"id":"access","kind":"cloudflare-access","label":"Company Access"}` 连接，从而同时创建 Access 登录。仅做登录配置时省略 `protection`。
+
+要接入在别处管理的应用，请选择 **Use Access applications your company already manages**，并输入拥有这些 Access 应用的账户——它可以与承载 Void 的账户不同。脚本使用 `mode: "existing"`、可选的 `accountId`，以及 `loginApplicationId` 和/或 `protectionApplicationId`。用于登录时设置 `loginClientSecretEnv`；用于保护时提供 `serviceToken`，其中带上已被该应用准入的令牌的 `id`、`clientIdEnv` 与 `clientSecretEnv`。交互式 setup 会改为向你索取该令牌，并只在 setup 成功后保存。如果 Cloudflare 报告已保存的令牌被禁用、过期或签发给了另一个 client，下次运行会再要一个新的。所选策略必须同时覆盖打印出的 API 与 proxy origin。连接已有资源需要读取它们的应用、策略、组织、身份提供方、组与服务令牌的权限；Void 不会改动这些策略。
+
+单独的 Access 登录只凭 issuer、client ID 与 secret 就能连接另一个账户，不需要 `cloudflareAccess` 段，也不需要 Cloudflare 管理令牌。请按 Cloudflare 的 [OIDC 应用指南](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/saas-apps/generic-oidc-saas/)操作，并注册 Void 打印的那个完全一致的回调地址。
+
+### GitHub
+
+对于 GitHub 登录：
+
+1. 当需要 OAuth 凭据时，安装器会打开 [GitHub 的新建 OAuth App 表单](https://github.com/settings/applications/new)。请以将来持有这个登录集成的账户登录。
+2. 把 **Application name** 设为你的平台显示名，把 **Homepage URL** 设为 Void 刚打印出的 API URL。
+3. 把 **Redirect URI**（也叫 **Authorization callback URL**）设为打印出的、以 `/auth/callback` 结尾的那个确切 URL，然后注册应用。这个 URL 会被固定在你保存的草稿中，即使凭据设置被中断也保持不变。
+4. 保存 **Client ID**，生成一个 **Client Secret** 并一并保存。GitHub 的[注册指南](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app)说明了这个表单。
+
+这个 OAuth App 只负责登录。
+
+### 选择谁能访问应用
+
+安装器会问 **Who should be able to access deployed apps?**
+
+- **Same people allowed by the platform's Access policy** 复用你选定的企业身份与策略。在已启用平台 Access 保护时推荐这一项。
+- **Anyone — public apps** 允许公开访问。
+- **Choose a different Access policy** 为应用选择另一套企业规则。在没有平台保护时，该选项是 **Set up Cloudflare Access protection**。
+
+新项目会继承你选择的访问策略。
+
+应用保护使用的是承载你平台的账户。如果平台登录或保护用的是另一个账户，请在提示时于承载账户中选择等价的身份提供方与策略。API 请使用应用域名的根域或一个 workers.dev 主机名，好让它落在应用通配记录之外。
+
+如果你的账户使用 Default-Deny，Void 会为每个公开应用及其已验证的自定义域名添加范围受限的公开 Access 规则。
+
+Default-Deny 在每个主机名配有 Access 应用之前，还会挡住平台自己的 Worker。在没有平台 Access 保护时，Void 会为每个平台主机名（API、proxy，以及启用邮件时的 email gateway）创建一个公开 Access 应用，每个应用都只有一条面向 Everyone 的 Bypass 策略。这些主机名仍然需要 Void 自己的登录或令牌保护。若要让它们留在企业登录之后，请启用 Cloudflare Access 保护。参见[Default-Deny 账户](/docs/platform/installation/maintenance)。
+
+应用规则需要 **Access: Apps and Policies Edit** 与 **Organizations, Identity Providers, and Groups Read**。Void 会加密保存这个管理令牌，用于将来的应用与域名变更。安装器在保留一个仅供 setup 使用的令牌用于该目的之前会先征询你，或引导你创建一个专用令牌。没有 Default-Deny 的公开应用不需要长期的 Access 管理凭据。
+
+脚本场景请使用 `--app-access public|platform|custom`。需要应用规则时提供 `VOID_PLATFORM_APP_ACCESS_TOKEN`，或在你的 `--auth-config` 文件中加一个 `appAccess` 段：
+
+```json
+{
+  "appAccess": {
+    "mode": "custom",
+    "identityProviderIds": ["hosting-account-identity-provider-id"],
+    "policyIds": ["hosting-account-company-policy-id"],
+    "tokenEnv": "APP_ACCESS_API_TOKEN"
+  }
+}
+```
+
+请保留文件中已有的 `connections` 配置。`mode: "platform"` 会复用同一账户内的身份与策略选择。无人值守 setup 必须显式提供应用管理令牌；它绝不会悄悄保留一个仅供安装器使用的令牌。
+
+## 完成安装
+
+安装器会收集你的运行时令牌、PostgreSQL URL、登录提供方凭据与 R2 凭据，并生成[签名与加密密钥](/docs/platform/installation/credentials)。它会掩码密钥值，并通过系统 keychain 加密保存 setup 进度。请在密码管理器里留一份副本，以便在另一台机器上恢复。
+
+安装完成后，打开打印出的 admin dashboard 链接。仅用 GitHub 的 setup，请以安装期间选定的管理员身份登录。使用可配置登录时，用那个一次性 `/setup` 码确认管理员身份。用打印出的 API URL 来[连接并部署一个应用](/docs/platform/installation/first-deployment)。
+
+如果你通过 shell 提供了管理令牌，结束后请清除它：
+
+```bash
+unset CLOUDFLARE_API_TOKEN
+```
+
+在 PowerShell 中用 `Remove-Item Env:CLOUDFLARE_API_TOKEN`。已保存的那份令牌要为后续维护留着。
+
+<Callout type="info" title="setup 因 DNS 暂停或被打断时">
+
+如果 zone 是由 Void 创建的，它会停在 `waiting-for-dns` 并打印 nameserver。请到你的注册商处设置这些 nameserver，等 zone 生效后，用 Void 打印的安装 ID 恢复：
+
+```bash
+void platform install --resume --name <installation-id>
+```
+
+Resume 会复用已保存的管理令牌；若它缺失或被 Cloudflare 拒绝，会再向你索取一次。你也可以通过 `CLOUDFLARE_API_TOKEN` 覆盖它。使用源码构建时，还要传入同一个 `--runtime` 目录。Resume 使用已保存的 checkpoint 与原始密钥；不要另起一次新安装，也不要生成替代密钥。如果 setup 在保存 checkpoint 之前就停止了，请重跑 `void platform install` 并选择你保存的计划，或者重跑原来的命令。
+
+你也可以重跑 `void platform install` 并为未完成的安装选择 **Continue setup**。非交互式的恢复请用 `--resume --name <id>`。已完成的平台请用 `platform status`、`repair` 或 `upgrade` 来管理。
+
+Resume 会恢复你选定的 Hyperdrive。如果已保存的 checkpoint 里找不到那个选择，请在 resume 时加上 `--hyperdrive <existing-id>`，并使用你最初选定的那份配置。
+
+如果 Cloudflare 拒绝了已保存的运行时令牌，Void 会打开令牌页面并请提供替代。若是缺少[邮件相关权限](/docs/platform/installation/credentials)，请更新现有令牌的权限再恢复。如果你是通过环境变量提供的令牌，请更新那个变量。
+
+要替换一个已被吊销的运行时令牌，把 `VOID_PLATFORM_RUNTIME_CLOUDFLARE_API_TOKEN` 设为它的新值并恢复。Void 会保存新令牌，并更新被打断那次运行所部署的各个平台 Worker。
+
+</Callout>
+
+## 可选设置
+
+### 选择运行时日志记录什么
+
+默认情况下，运行时日志包含请求 URL、控制台输出与异常消息，请求历史还会保留每个请求的路径与 user agent。项目成员用 `void project logs` 与 `void project requests` 查看；管理员用 `void platform deployment logs` 查看。日志始终留在你的 Cloudflare 账户里，即 Workers Logs 与平台的日志历史中。
+
+如果你的应用可能把个人数据写进 URL、日志或错误消息，请用最小化运行时日志来安装：
+
+```bash
+void platform install --runtime-logs minimal
+```
+
+使用最小化运行时日志时：
+
+- 平台 Worker 与项目 Worker 都会关闭 Workers Logs。
+- 平台的日志历史只保留请求时间、方法、状态码、结果、部署、日志级别与异常名，省略 URL 与消息文本。
+- 你仍然可以用 `--level` 过滤，或用 `--filter` 搜索异常名。日志视图会标明 URL 与消息未被记录。
+- [访问统计](/docs/analytics)对每个项目默认开启，仍然会统计页面浏览，但不记录页面路径、来源与 user agent。
+- `void project requests` 中的请求历史保留时间、方法、状态码与主机名，省略路径与 user agent。
+- [Content Security Policy 报告](/docs/pages-routing/content-security-policy)属于日志消息，因此其文本不会被保留，也无法读取。
+
+该设置作用于整个平台。之后要修改它，参见[变更运行时日志](/docs/platform/installation/maintenance)。
+
+### 选择默认存储位置
+
+如果你团队的大多数应用服务于亚太地区的用户，可以在安装平台时为新 R2 bucket 指定该区域。
+
+```bash
+void platform install --storage-location apac
+```
+
+支持的提示值是 `apac`、`eeur`、`enam`、`weur`、`wnam` 与 `oc`。默认由 Cloudflare 自动放置。项目可以用 [`storage.locationHint`](/docs/config) 覆盖这个默认值。
+
+要为将来的 bucket 请求西欧区域，请运行 `void platform upgrade <id> --storage-location weur`。省略该参数则保持当前设置，或用 `--storage-location automatic` 让 Cloudflare 自行选择。已有的 bucket 与平台自身的资源 bucket 保持原位。如果你需要数据驻留保证，仅靠[位置提示](https://developers.cloudflare.com/r2/reference/data-location/)是不够的。

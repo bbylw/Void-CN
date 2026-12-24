@@ -16,6 +16,8 @@ Cache-Control: public, max-age=31536000, immutable
 要为带哈希的资源更换目录，请设置 `build.assetsDir`：
 
 ```ts title="vite.config.ts"
+import { defineConfig } from 'vite';
+
 export default defineConfig({
   build: {
     assetsDir: 'static', // 带哈希的资源位于 dist/client/static/
@@ -27,9 +29,13 @@ export default defineConfig({
 
 受支持的元框架会自动使用它们自己的资源目录。
 
+### Void 平台部署
+
+部署前打开的标签页可能在新版本上线后请求某个 JavaScript 分块。如果当前部署缺少该文件，平台可以从同一项目最近的最多五个部署中提供其精确哈希 URL，前提是该文件被标记为不可变且仍被保留。新版本可以变更打包产物，而不会立刻影响那些打开的标签页。
+
 ### 直连 Cloudflare 部署
 
-对于使用 Void 路由的应用，`void deploy --platform cloudflare` 会给生成的、带内容指纹的 JavaScript 产物加上不可变缓存。框架集成则使用各自的资源配置与 `_headers` 文件。从 `public/` 复制过来的文件，以及文件名稳定的自定义构建产物，仍保持普通的重验证，即使它们就位于资源目录内。CSS 与其他资源沿用 Cloudflare 的默认值，或你配置的 `Cache-Control`。
+对于使用 Void 路由的应用，`void deploy --platform cloudflare` 会对 `build.assetsDir` 中带指纹的 JavaScript、CSS、字体和其他发出的资源启用不可变缓存。静态 Pages 构建中，在 Cloudflare 100 条 `_headers` 规则上限之外直接服务的资源保持普通重验证。从 `public/` 复制过来的文件、文件名稳定的文件和 rewrite 后的 URL 保持普通重验证，显式 `Cache-Control` 规则优先。框架集成则使用各自的资源配置与 `_headers` 文件。
 
 请用[自定义响应头](/docs/edge/headers)为其他文件选择缓存策略。只对内容变化时 URL 也会变化的地址使用 immutable 缓存。
 
@@ -66,6 +72,8 @@ Cache-Control: public, s-maxage=31536000, max-age=0, must-revalidate
 
 Void 会直接服务静态文件，除非应用代码需要先处理该请求。API 请求会到达你的 Worker。带中间件、`/api` 之外的路由、Pages 或 SSR 的应用，会在服务 fallback HTML 之前先运行应用代码。
 
+在直连 Cloudflare 的 Void 路由部署上，Cloudflare 可以不启动 Worker 直接服务 `public/favicon.ico`、`public/robots.txt` 以及带指纹的 CSS、字体和图片。Void 仍掌握匹配的路由、中间件和重定向或头部规则。在 Cloudflare 的 100 条路由规则中，带指纹的分块排在最前，然后是 public 文件，再是其他带指纹文件。public 文件保持其普通缓存策略。
+
 SPA 会为未匹配的 HTML 导航返回 `index.html`，让客户端路由正常工作。静态站点如果有一个 `404.html` 页面，请设置 [`routing.notFound`](/docs/config)：
 
 ```ts title="void.config.ts"
@@ -82,4 +90,10 @@ SvelteKit、Nuxt、Analog 和 Astro 自己处理错误页面，会忽略 `routin
 
 在直连 Cloudflare 的部署上，SvelteKit、Nuxt、Analog 和 Astro 会直接服务构建产物与预渲染页面，不运行 Worker，其他请求才交给框架。
 
-如果要在服务某个资源之前先运行服务端代码，请在 `void.config.ts` 的 `cloudflare.assets` 下设置 [`run_worker_first`](https://developers.cloudflare.com/workers/static-assets/binding/#run_worker_first)。设为 `true` 会让每个请求都运行 Worker，并计入 Worker 请求用量。
+Void 自己设置 Cloudflare 的 [`run_worker_first`](https://developers.cloudflare.com/workers/static-assets/binding/#run_worker_first)，因此需要 Worker 的路径都会先到达它。在 Void 写入这些规则的地方，`void.config.ts` 中的 `cloudflare.assets.run_worker_first` 会直接报错：
+
+- 使用 Void 路由的应用中，`void dev` 和构建停止。要在某个路径的资源之前运行服务端代码，为该路径添加路由或中间件。
+- 静态部署（包括 `void deploy --dir`）在开始前停止。
+- 部署到 Void 平台时在构建前停止，因为平台自己服务资源。
+
+用 `void deploy --platform cloudflare` 部署的框架应用仍会把 `run_worker_first` 传给 Cloudflare。

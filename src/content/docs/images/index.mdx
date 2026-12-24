@@ -1,0 +1,76 @@
+---
+title: 图片变换
+description: 用 Cloudflare Images 绑定调整上传图片的尺寸、裁剪与格式。
+---
+
+假设有人上传一张照片用作自定义表情。Void 路由可以接收上传，裁成方形并返回一张小尺寸 WebP。同一个 [Cloudflare Images 绑定](https://developers.cloudflare.com/images/transform-images/bindings/)接受来自 `void/storage` 或 `fetch()` 的流，因此原图可以保持私有。
+
+## 添加绑定
+
+在 `void.config.ts` 中声明绑定：
+
+```ts
+import { defineConfig } from 'void/config';
+
+export default defineConfig({
+  cloudflare: {
+    images: { binding: 'IMAGES' },
+  },
+});
+```
+
+运行 `void prepare` 或启动 dev 服务器，生成 `c.env.IMAGES` 的类型。若部署到 [Void 平台](#void-platform)，请先请管理员开启 Images，再部署该路由。
+
+## 调整上传图片尺寸
+
+这个路由把上传图片转为 128 × 128 的 WebP：
+
+```ts
+// routes/api/emoji.ts
+import { defineHandler } from 'void';
+
+export const POST = defineHandler(async (c) => {
+  const body = await c.req.parseBody();
+  const file = body['image'];
+  if (!(file instanceof File) || file.size === 0) {
+    return c.json({ error: 'Upload an image.' }, 400);
+  }
+  const result = await c.env.IMAGES.input(file.stream())
+    .transform({ width: 128, height: 128, fit: 'cover' })
+    .output({ format: 'image/webp' });
+  return await result.response();
+});
+```
+
+`output()` 必须指定 `format`。链式调用 `transform()` 设置操作顺序，用 `draw()` 添加覆盖层。`c.env.IMAGES.info(stream)` 读取格式、大小与尺寸，不做变换。所有选项见[绑定参考](https://developers.cloudflare.com/images/transform-images/bindings/)。
+
+若这张表情会被多次访问，在上传时变换好并保存结果。要让浏览器缓存响应，给 `result.response({ headers })` 传入 `Cache-Control` 请求头。每次未缓存的变换都要解码并重新编码图片。
+
+上传视频见[视频变换](/docs/video)。
+
+## 开发
+
+dev 服务器使用 Cloudflare 本地 Images 模拟器，本地调用不产生费用。它支持 `info()`、缩放、旋转、`fit`、`gravity`、`background` 与格式转换。`blur`、`draw()` 等其他选项只有部署后可用。
+
+## 部署
+
+`void deploy --platform cloudflare` 会把绑定加入你的 Worker。每个账户初始为 Images Free，每月含 5,000 次独立变换。源图与其选项的每种组合每月计一次，无论运行多少次。超出额度后，新变换以错误 `9422` 失败，Cloudflare 不会向你计费。要继续变换，[升级到 Images Paid](https://developers.cloudflare.com/images/pricing/)。
+
+## Void 平台
+
+Void 平台在管理员[开启 Images](/docs/reference/cli/platform-installation)后，才绑定同一 `cloudflare.images` 键；未开启时部署到平台会在构建前失败。
+
+要在两类目标上使用同一路由，直接链式调用 `input()` 与 `transform()`，然后 await `output()` 与所用的结果方法。在 Void 平台上，`info()`、`output()`、`response()`、`image()` 与 `contentType()` 返回 Promise。例如，先 await 内容类型再写入请求头。使用 `VoidImagesBinding` 作为接受生成绑定的辅助函数类型。
+
+```ts
+const result = await c.env.IMAGES.input(file.stream())
+  .transform({ width: 128 })
+  .output({ format: 'image/webp' });
+return new Response(await result.image(), {
+  headers: { 'Content-Type': await result.contentType() },
+});
+```
+
+平台绑定支持缩放与格式转换。`draw()` 覆盖层、`text()` 文字渲染与 `hosted` 需要直连 Cloudflare 绑定。
+
+每次 `output()` 调用计为一次变换，即使图片之前已经变换过。套餐为每个账户设月度上限。超出后，`output()` 与 `info()` 抛出错误，消息以 `Cloudflare Images usage limit exceeded` 开头，直到下一个计费月。其他错误的消息保留 Cloudflare 错误码，例如 `Cloudflare Images error 9412: …`。

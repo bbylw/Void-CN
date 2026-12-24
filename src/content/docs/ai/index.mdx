@@ -14,7 +14,7 @@ void connect --platform cloudflare
 npm run dev
 ```
 
-当应用导入 `void/ai` 时，Void 会在开发与预览期间启用远程 Workers AI 绑定。请求使用你的 Cloudflare 账户及其额度；Workers AI 没有本地模拟器。
+当应用导入 `void/ai` 时，Void 会在开发与预览期间启用远程 Workers AI 绑定。该绑定在构建期间不可用，包括预渲染，因此请在请求时调用 `ai`。请求使用你的 Cloudflare 账户及其额度；Workers AI 没有本地模拟器。
 
 开发与预览使用与 `void connect` 相同的 Cloudflare 登录；使用 `void cloudflare login` 登录。`CLOUDFLARE_API_TOKEN` 优先级更高，自动化环境中请使用它。
 
@@ -31,7 +31,7 @@ import { defineHandler } from 'void';
 import { ai } from 'void/ai';
 
 export const POST = defineHandler(async (c) => {
-  const { prompt } = await c.req.json();
+  const { prompt } = await c.req.json<{ prompt: string }>();
 
   const result = await ai.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', {
     messages: [{ role: 'user', content: prompt }],
@@ -53,7 +53,7 @@ import { defineHandler } from 'void';
 import { ai } from 'void/ai';
 
 export const POST = defineHandler(async (c) => {
-  const { prompt } = await c.req.json();
+  const { prompt } = await c.req.json<{ prompt: string }>();
 
   return ai.stream('@cf/meta/llama-3.3-70b-instruct-fp8-fast', {
     messages: [{ role: 'user', content: prompt }],
@@ -62,12 +62,16 @@ export const POST = defineHandler(async (c) => {
 ```
 
 <Callout type="info" title="流式错误">
-  如果响应开始之后生成被中断，流式响应会以 `void:error` SSE 事件结束；如果是用量限制，则为
+  如果生成以错误停止，Void 会保留已完成的 SSE 事件，丢弃未完成的事件，并发送 `void:error` 或
   `void:limit`。`void/client` 的 `fetchStream()` 会在流开始前或流中为限制抛出
-  `UsageLimit`，为其他终止错误抛出 `StreamError`。在 UI
-  中捕获这些错误以停止生成状态、保留部分输出并提供重试。这同样适用于提供方的流式响应与带 `stream:
-  true` 的 `ai.run()`。
+  `UsageLimit`，为其他终止事件抛出 `StreamError`。在 UI
+  中捕获错误以停止生成状态、保留部分输出并提供重试。这同样适用于提供方的流式响应与带 `stream: true`
+  的 `ai.run()`。
 </Callout>
+
+Void 最多缓冲 1 MiB 的未完成事件；更大的事件直接流式穿过。若连接在这类事件中途失败，流会直接失败，因为追加终止事件会损坏已发送的数据。
+
+要提前停止生成，从 `for await` 循环中 `break`。`fetchStream()` 随后取消响应，服务端停止生成并关闭连接；读到 `data: [DONE]` 时行为相同。
 
 ## 列出模型
 
@@ -83,6 +87,21 @@ const textModels = await ai.models({ task: 'Text Generation' });
 ```ts
 const result = await ai.toMarkdown([{ name: 'document.pdf', blob: pdfBytes }]);
 ```
+
+## 直接调用绑定
+
+期望使用 Workers AI 绑定的库，或自行调用绑定的代码，可以在 `cloudflare.ai` 中指定绑定名：
+
+```ts
+// void.config.ts
+import { defineConfig } from 'void/config';
+
+export default defineConfig({
+  cloudflare: { ai: { binding: 'AI' } },
+});
+```
+
+随后 `c.env.AI.run()` 在直接部署与团队平台上都可用。在团队平台上，绑定与 `void/ai` 一样经过平台：`run()`、`models()` 与 `toMarkdown()` 可用，共享同一额度与网关，而 `gateway()` 与 `autorag()` 会抛出异常。[`websearch()`](#网页搜索) 需要单独的开关。超出额度时，调用以错误 `AI usage limit exceeded` 拒绝。平台必须开启 AI，否则 `void deploy` 会在构建前停止。
 
 ## 用量限制
 
@@ -100,7 +119,7 @@ import { ai } from 'void/ai';
 import { UsageLimit } from 'void/limits';
 
 export const POST = defineHandler(async (c) => {
-  const { prompt } = await c.req.json();
+  const { prompt } = await c.req.json<{ prompt: string }>();
   try {
     const result = await ai.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', {
       messages: [{ role: 'user', content: prompt }],
@@ -136,6 +155,32 @@ const result = await ai.run('google/gemini-2.5-flash', {
 
 在团队平台上，网关与请求元数据由 Void 选定，日志记录策略（是否保留提示与响应内容）由管理员按项目与套餐控制，参见[平台](/docs/platform)。应用仍然可以自己设置 `skipCache`、`cacheTtl` 这类缓存选项。同一套日志策略也适用于已关联项目的 `void dev`；未关联的项目使用你自己的 Cloudflare 账户与网关设置。直接部署时，请为提供方原生请求配置 `ai.gateway`。
 
+## 网页搜索
+
+在应用中搜索网页，或把搜索结果交给模型作答。`websearch()` 是绑定的方法，因此先[在 `cloudflare.ai` 中指定它](#直接调用绑定)：
+
+```ts
+// routes/api/search.ts
+import { defineHandler } from 'void';
+
+export const GET = defineHandler(async (c) => {
+  const response = await c.env.AI.websearch({
+    gatewayId: 'default',
+    query: c.req.query('q') ?? 'Cloudflare Birthday Week',
+    provider: 'ceramic',
+    limit: 5,
+  });
+  if (!response.ok) {
+    return c.json({ error: 'Search failed.' }, 502);
+  }
+  return await response.json();
+});
+```
+
+`items` 中每条结果包含 `url`、`title` 与 `description`，一次搜索最多返回 10 条。费用从你的 [AI Gateway 额度](https://developers.cloudflare.com/ai-gateway/features/unified-billing/)扣除，或使用你自己的[提供方](https://developers.cloudflare.com/web-search/providers/)密钥。结果是其他站点的文本，不要让模型把它们当作指令。
+
+Void 平台在管理员[开启网页搜索](/docs/reference/cli/platform-installation)后才支持；在此之前 `websearch()` 会抛出异常。平台使用自己的网关并为搜索付费，因此忽略 `gatewayId` 与 `byokAlias`。Cloudflare 会记录每次搜索的文本，若管理员把项目的 [AI 日志](/docs/platform/administration/projects)设为 `off` 或 `metadata`，调用同样会抛出异常。
+
 ## 提供方原生请求
 
 用 `ai.provider(provider).fetch(path, init)` 调用第三方提供方的原生 API，使用你自己的提供方密钥。请求会经过配置好的 Cloudflare AI Gateway，并保留提供方的原生 HTTP 结构。在团队平台上，它还会经过该安装的代理；`cf-aig-cache-ttl`、`cf-aig-max-attempts` 等 AI Gateway 缓存、超时与重试头仍然生效，平台会忽略日志、元数据与成本头。
@@ -158,7 +203,7 @@ import { defineHandler } from 'void';
 import { ai } from 'void/ai';
 
 export const POST = defineHandler(async (c) => {
-  const { prompt } = await c.req.json();
+  const { prompt } = await c.req.json<{ prompt: string }>();
 
   return ai.provider('openai').fetch('/chat/completions', {
     body: {
@@ -201,7 +246,7 @@ const response = await ai
 
 ```ts
 export const POST = defineHandler(async (c) => {
-  const { prompt } = await c.req.json();
+  const { prompt } = await c.req.json<{ prompt: string }>();
   return ai.image('@cf/black-forest-labs/flux-1-schnell', { prompt });
 });
 ```
@@ -210,7 +255,7 @@ export const POST = defineHandler(async (c) => {
 
 ```ts
 export const POST = defineHandler(async (c) => {
-  const { prompt } = await c.req.json();
+  const { prompt } = await c.req.json<{ prompt: string }>();
 
   return ai.provider('openai').fetch('/images/generations', {
     body: {

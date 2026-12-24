@@ -1,0 +1,61 @@
+---
+title: Analytics Engine
+description: 从应用中记录注册、功能使用等事件，使用 Cloudflare Analytics Engine。
+---
+
+在不拖慢请求、也不向数据库添加行的前提下记录应用事件。下面的示例按格式与大小统计导出量，使用 Cloudflare 的 [Analytics Engine](https://developers.cloudflare.com/analytics/analytics-engine/)。
+
+访问量与页面浏览请使用[访问统计](/docs/analytics)，它无需编写代码。
+
+## 添加数据集
+
+数据集类似于表。应用首次写入时 Cloudflare 会创建它。
+
+```ts
+// void.config.ts
+import { defineConfig } from 'void/config';
+
+export default defineConfig({
+  cloudflare: {
+    analytics_engine_datasets: [{ binding: 'EXPORTS', dataset: 'exports' }],
+  },
+});
+```
+
+运行 `void prepare` 或启动 dev 服务器，生成 `c.env.EXPORTS` 的类型。
+
+## 记录事件
+
+```ts
+// routes/api/export.ts
+import { defineHandler } from 'void';
+import { requireAuth } from 'void/auth';
+
+export const POST = defineHandler(async (c) => {
+  const user = requireAuth(c);
+  const { format, rows } = await c.req.json<{ format: string; rows: number }>();
+  // …create the export
+  c.env.EXPORTS.writeDataPoint({
+    blobs: [format],
+    doubles: [rows],
+    indexes: [user.id],
+  });
+  return { ok: true };
+});
+```
+
+`writeDataPoint()` 立即返回，不要 await。值没有名称：每次保持相同顺序，文本最多 20 个 `blobs`，数字最多 20 个 `doubles`，`indexes` 一个值。Cloudflare 会对繁忙的索引采样，因此使用你要用于分组的 ID。
+
+一个请求最多写入 250 个事件。Cloudflare 保留三个月。
+
+## 读取事件
+
+在你自己的 Cloudflare 账户上，用 [SQL API](https://developers.cloudflare.com/analytics/analytics-engine/sql-api/) 与具备 **Account → Account Analytics → Read** 权限的令牌查询。开发环境、测试中以及[预渲染页面](/docs/edge/prerendering)期间，写入会被接受但丢弃。
+
+## Void 平台
+
+Void 平台在管理员[开启 Analytics Engine](/docs/reference/cli/platform-installation)后，才绑定同一设置；未开启时部署到平台会在构建前失败。
+
+**应用可以写入事件，但不能读取。** Cloudflare 没有办法在不访问账户下所有数据集的前提下读取某一个数据集。如果应用要展示自己的数字，请保存在[数据库](/docs/database)中。管理员可以用 SQL API 查询你的事件。数据集以项目 ID 命名，例如 `proj_a1b2c3d4e5f6_exports`。
+
+其他项目不能写入你的数据集。Cloudflare 无法删除事件，因此即使删除项目，事件也会保留到满三个月。

@@ -1,0 +1,79 @@
+---
+title: Solid Start Mode
+description: 在 Cloudflare Workers 上运行 Solid 2 的 SSR start mode，使用 Void 的数据库、存储与部署能力。
+---
+
+Solid 2 的 start mode（来自 `@solidjs/vite-plugin` 的 `solid({ start: true, ssr: true })`）在服务端渲染并运行 `"use server"` 函数。接入 Void 后，两者在开发、预览与生产中都运行在 Cloudflare Workers 上，server function 可以使用 Void 的数据库、存储与其他资源。
+
+## 接入步骤
+
+### 1. 安装依赖
+
+```bash
+npm install solid-js @solidjs/web
+npm install -D @solidjs/vite-plugin void
+```
+
+### 2. 配置 `vite.config.ts`
+
+把 `voidPlugin()` 放在 `solid()` 之前：
+
+```ts
+import solid from '@solidjs/vite-plugin';
+import { defineConfig } from 'vite';
+import { voidPlugin } from 'void';
+
+export default defineConfig({
+  plugins: [voidPlugin(), solid({ start: true, ssr: true, serverFunctions: true })],
+});
+```
+
+### 3. 在 `void.config.ts` 中标明框架
+
+`@solidjs/vite-plugin` 同样会构建 SPA 与仅客户端的 start mode，因此 Void 无法从 `package.json` 判断应用是否在服务端渲染。设置 [`inference.framework`](/docs/config)：
+
+```ts
+import { defineConfig } from 'void/config';
+
+export default defineConfig({
+  inference: { framework: 'solid-start' },
+});
+```
+
+之后 Vite 插件与所有 CLI 命令（包括 `void deploy` 与 `void db`）都会把应用当作框架应用处理。不设置该选项时，服务端渲染在开发期间运行于 Node.js，Cloudflare 绑定不可用。
+
+### 4. 部署
+
+```bash
+void connect --platform cloudflare
+void deploy
+```
+
+## 使用 Void 能力
+
+在 server function 中调用 Void 资源。下面这个位于 `src/smoke.server.ts` 的函数从 D1 读取第一个用户，从 KV 读取一个值：
+
+```ts
+import { db } from 'void/db';
+import { kv } from 'void/kv';
+import { users } from '../db/schema.ts';
+
+export const getSmokeData = async () => {
+  'use server';
+  const rows = await db.select().from(users).limit(1);
+  return { user: rows[0]?.name, greeting: await kv.get('greeting') };
+};
+```
+
+本地 D1 在开发服务器启动时完成迁移。`vite preview` 之前先运行 `void db migrate`。
+
+### 环境变量
+
+`@solidjs/vite-plugin` 从 `env.ts` 读取自己的 schema。要改用 Void 的 [`env.ts`](/docs/env-vars) 与 `void/env` 的 `env`，用 `solid({ start: true, ssr: true, env: false })` 关闭 Solid 的环境变量处理。
+
+存储、AI、cron 任务与队列等能力参见[支持的资源与后台任务](/docs/frameworks#能力与限制)。
+
+## 限制
+
+- 仅客户端的 start mode（不带 `ssr` 的 `solid({ start: true })`）仍是静态应用。不要为它设置 `inference.framework`。
+- `@void/solid` Pages 与 Islands 仍使用 Solid 1。参见 [#878](https://github.com/voidzero-dev/void/issues/878)。

@@ -3,9 +3,9 @@ title: Live 事件流
 description: 让浏览器用一条 SSE 连接订阅多个主题，并从路由、定时任务或队列里发布事件。
 ---
 
-`void/live` 让浏览器用一条 SSE 连接订阅多个主题。你可以从路由、定时任务或队列消费者中发布事件，Void 会借助 Durable Objects 把它投递给已连接的订阅者。
+当编辑者修改了文章标题，已经打开这篇文章的读者可以看到更新。给文章一个主题，从浏览器订阅，并在保存后发布新标题。
 
-例如，一个页面可以订阅某篇文章及其评论的更新，并在用户切换浏览内容时改变订阅项。如果单个请求就能产出整个流（例如 AI 响应），用 [`void/sse`](/docs/sse) 就够了。
+`void/live` 把事件从路由、定时任务和队列消费者发出。浏览器可以通过一条 server-sent events（SSE）连接关注多个主题。对于由单个请求产出的流（例如 AI 响应），请使用 [`void/sse`](/docs/sse)。
 
 ## 定义一个流
 
@@ -22,7 +22,9 @@ export const live = defineLiveStream({
 
 这个示例允许未登录的访客连接。没有 `onSubscribe` 时，任何连接都能订阅任何主题，因此在发布私有数据之前请先读[鉴权](#鉴权)。
 
-当某个[被扫描的文件](/docs/reference/resource-inference)导入了 `void/live`，Void 就会启用 live 流，所以请把这个模块放在 `src/` 或其他会被扫描的目录里。想放在 `lib/` 这样的非默认目录，请把该目录加入 [`inference.scanDirs`](/docs/reference/resource-inference)，并列出你仍在使用的默认目录，因为 `scanDirs` 会替换它们。
+给每个流一个自己的 `id`。在构建好的 Worker 中，第二次以相同 `id` 定义会在模块加载时抛错。在其他场景下，重复定义会替换旧流：dev server、测试和 Vite 插件会重新求值被编辑的模块，最新的定义处理新请求。
+
+当在[被扫描目录](/docs/reference/resource-inference#扫描的目录)（例如 `src/`）中发现 `void/live` 时，Void 会检测流所需的 Durable Objects。如果流放在其他位置，请把该目录和你仍在使用的默认目录一并加入 [`inference.scanDirs`](/docs/reference/resource-inference#自定义扫描目录)。
 
 再把它从一个普通路由暴露出去：
 
@@ -34,57 +36,299 @@ export const GET = defineHandler((c) => live.connect(c));
 export const POST = defineHandler((c) => live.control(c));
 ```
 
-`GET` 打开 SSE 连接，`POST` 接收该连接的订阅与退订控制操作。
+`GET` 打开 SSE 连接。`POST` 接收该连接的订阅与退订控制操作。
 
 ## 在浏览器端订阅
 
-使用 `void/live/client` 提供的浏览器辅助函数：
+订阅文章 12 的更新，并在标题变化时记录新标题。
 
 ```ts
 import { connectLiveStream } from 'void/live/client';
 
-const stream = connectLiveStream('/live', {
-  withCredentials: true,
-  retryDelay: 1_000,
-  onError(error) {
-    console.error(error);
-  },
-});
+const stream = connectLiveStream('/live');
 
-const unsubscribePost = await stream.subscribe({
+const unsubscribePost = await stream.subscribe<{ title: string }>({
   id: 'post-card',
   topic: 'post:12',
   onEvent(event) {
     if (event.type === 'updated') {
-      console.log(event.data);
+      console.log(event.data.title);
     }
   },
 });
+```
 
-const unsubscribeComments = await stream.subscribe({
-  id: 'comments',
-  topic: 'comment:2323',
-});
+读者停留在文章页面期间保持订阅打开。离开页面时清理它：
 
-await unsubscribeComments();
+```ts
 await unsubscribePost();
 stream.close();
 ```
 
-订阅 ID 的作用域是单个连接，重复使用同一个 ID 会替换它的订阅。重连之后，辅助函数会恢复当时生效的订阅，并把它们最新的 `eventId` 作为 `lastEventId` 发送出去。
+如果 `unsubscribePost()` 被 reject（例如网络中断），辅助函数会保留订阅并在重连时恢复。再次调用即可重试。
+
+订阅 ID 的作用域是单个连接，重复使用同一个 ID 会替换它的订阅。在同一主题上，旧订阅在服务端接受新订阅之前会继续接收事件。在另一个主题上，需要重试的替换（例如主题已满）会先释放旧订阅，因此两个订阅可以互换完整主题。如果服务端拒绝替换，旧订阅也会消失，新订阅报告 `refused`。
+
+要无缝切换，先发起替换，再调用旧的 `unsubscribe`。第一个请求仍在途中时，旧的 `unsubscribe` 不会动替换中的订阅。如果替换正在等待重试，旧的 `unsubscribe` 会取消它，其 `subscribe()` 被 reject。服务端接受替换之后，旧的 `unsubscribe` 不再生效，即使你再次复用该 ID。
+
+要随时取消待处理的替换，给它的 `subscribe()` 传入 `signal` 并中止。
+
+重连之后，辅助函数会恢复生效的订阅，把它们最新的 `eventId` 作为 `lastEventId` 发送，并报告它们是否[错过事件](#订阅状态)。
 
 开启 [`routing.typedRoutes`](/docs/config) 后，TypeScript 会把 URL 与你的路由做比对。外部的 `http://` 与 `https://` 地址同样可用。对于运行时才校验的 URL，请使用 `void/routes` 的 `as RouteUrl` 跳过类型检查。
 
+### 连接状态
+
+给 `connectLiveStream()` 传入 `onStatus`，可以为整条流显示一条重连提示。第一个订阅会启动连接。每次状态变化时，回调都会收到一个来自 `void/live/client` 的 `LiveConnectionStatus`。
+
+```ts
+const live = connectLiveStream('/live', {
+  onStatus(status) {
+    banner.hidden = status.state !== 'retrying';
+    if (status.state === 'retrying') {
+      banner.textContent = `Reconnecting at ${new Date(status.retryAt).toLocaleTimeString()}`;
+    }
+  },
+});
+```
+
+流在可以订阅之前处于 `connecting`，就绪后为 `open`。掉线后，`retrying` 会包含下一次尝试的时间（自 Unix 纪元起的毫秒数）。等待隐藏标签页重新可见期间为 `paused`。调用 `close()` 或最后一个订阅结束后变为 `closed`，除非 `keepOpen` 让空闲连接保持打开。
+
+打开的流可能仍有某个主题在重试或已被拒绝。这些更新请用订阅自己的 `onStatus`。
+
+### 订阅状态
+
+订阅始终处于五种状态之一。传入 `onStatus` 显示状态，传入 `signal` 清理它：
+
+| 状态         | 触发时机                                                                                                  |
+| ------------ | --------------------------------------------------------------------------------------------------------- |
+| `connecting` | 订阅请求正在途中。                                                                                        |
+| `live`       | 服务端已接受。订阅不在 live 期间有事件发布，或[中转](#从其他应用中转主题)无法判断时，`missed` 为 `true`。 |
+| `retrying`   | 临时拒绝或连接丢失。会在 `retryAt` 重试。                                                                 |
+| `paused`     | 标签页被隐藏。在 `releaseHiddenAfter`（默认一分钟）后释放连接，或重试正在等待标签页。                     |
+| `refused`    | 永久拒绝。`error.code` 说明原因，不会重试。                                                               |
+
+订阅变为 `live` 时 `subscribe()` resolve；处于 `retrying` 时保持 pending；变为 `refused` 时以 `LiveSubscriptionError` reject。中止 `signal` 会移除订阅（即使正在重试），并以 `signal.reason` reject。
+
+每个标签页打开一条连接，在组件之间共享：
+
+```ts
+// src/live-client.ts
+import { connectLiveStream } from 'void/live/client';
+import type { LiveClient } from 'void/live/client';
+
+let stream: LiveClient | undefined;
+
+export function liveStream(): LiveClient {
+  return (stream ??= connectLiveStream('/live'));
+}
+```
+
+然后每个组件把 `onStatus` 转成状态。这里文章标题实时更新，`missed` 为 `true` 时组件重新拉取标题。Effects 在服务端渲染期间不运行，因此 `EventSource` 只在浏览器中打开。
+
+```tsx title="React"
+// pages/posts/PostTitle.tsx
+import { useEffect, useState } from 'react';
+import type { LiveSubscriptionStatus } from 'void/live/client';
+import { liveStream } from '../../src/live-client';
+import { fetchTitle } from '../../src/posts-client';
+import { StatusPill } from './StatusPill';
+
+export function PostTitle({ postId, initial }: { postId: string; initial: string }) {
+  const [title, setTitle] = useState(initial);
+  const [status, setStatus] = useState<LiveSubscriptionStatus>({ state: 'connecting' });
+
+  useEffect(() => {
+    const controller = new AbortController();
+    liveStream()
+      .subscribe<{ title: string }>({
+        id: `post-title:${postId}`,
+        topic: `post:${postId}`,
+        signal: controller.signal,
+        onEvent: (event) => setTitle(event.data.title),
+        onStatus: (next) => {
+          setStatus(next);
+          if (next.state === 'live' && next.missed) void fetchTitle(postId).then(setTitle);
+        },
+      })
+      .catch(() => {}); // a refusal is already in `status`
+    return () => controller.abort();
+  }, [postId]);
+
+  return (
+    <h1>
+      {title} <StatusPill status={status} />
+    </h1>
+  );
+}
+```
+
+```ts title="Vue"
+// composables/usePostTitle.ts
+import type { LiveSubscriptionStatus } from 'void/live/client';
+import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
+import { liveStream } from '../src/live-client';
+import { fetchTitle } from '../src/posts-client';
+
+export function usePostTitle(postId: string, initial: string) {
+  const title = ref(initial);
+  const status = shallowRef<LiveSubscriptionStatus>({ state: 'connecting' });
+  const controller = new AbortController();
+
+  onMounted(() => {
+    liveStream()
+      .subscribe<{ title: string }>({
+        id: `post-title:${postId}`,
+        topic: `post:${postId}`,
+        signal: controller.signal,
+        onEvent: (event) => {
+          title.value = event.data.title;
+        },
+        onStatus: (next) => {
+          status.value = next;
+          if (next.state === 'live' && next.missed) {
+            void fetchTitle(postId).then((value) => {
+              title.value = value;
+            });
+          }
+        },
+      })
+      .catch(() => {});
+  });
+  onBeforeUnmount(() => controller.abort());
+
+  return { title, status };
+}
+```
+
+```svelte title="Svelte"
+<!-- pages/posts/PostTitle.svelte -->
+<script lang="ts">
+  import type { LiveSubscriptionStatus } from 'void/live/client';
+  import { liveStream } from '../../src/live-client';
+  import { fetchTitle } from '../../src/posts-client';
+  import StatusPill from './StatusPill.svelte';
+
+  let { postId, initial }: { postId: string; initial: string } = $props();
+  let title = $state(initial);
+  let status = $state<LiveSubscriptionStatus>({ state: 'connecting' });
+
+  $effect(() => {
+    const controller = new AbortController();
+    liveStream()
+      .subscribe<{ title: string }>({
+        id: `post-title:${postId}`,
+        topic: `post:${postId}`,
+        signal: controller.signal,
+        onEvent: (event) => (title = event.data.title),
+        onStatus: (next) => {
+          status = next;
+          if (next.state === 'live' && next.missed) void fetchTitle(postId).then((v) => (title = v));
+        },
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  });
+</script>
+
+<h1>{title} <StatusPill {status} /></h1>
+```
+
+```tsx title="Solid"
+// pages/posts/PostTitle.tsx
+import { createEffect, createSignal, onCleanup } from 'solid-js';
+import type { LiveSubscriptionStatus } from 'void/live/client';
+import { liveStream } from '../../src/live-client';
+import { fetchTitle } from '../../src/posts-client';
+import { StatusPill } from './StatusPill';
+
+export function PostTitle(props: { postId: string; initial: string }) {
+  const [title, setTitle] = createSignal(props.initial);
+  const [status, setStatus] = createSignal<LiveSubscriptionStatus>({ state: 'connecting' });
+
+  createEffect(() => {
+    const postId = props.postId;
+    const controller = new AbortController();
+    liveStream()
+      .subscribe<{ title: string }>({
+        id: `post-title:${postId}`,
+        topic: `post:${postId}`,
+        signal: controller.signal,
+        onEvent: (event) => setTitle(event.data.title),
+        onStatus: (next) => {
+          setStatus(next);
+          if (next.state === 'live' && next.missed) void fetchTitle(postId).then(setTitle);
+        },
+      })
+      .catch(() => {});
+    onCleanup(() => controller.abort());
+  });
+
+  return (
+    <h1>
+      {title()} <StatusPill status={status()} />
+    </h1>
+  );
+}
+```
+
+`StatusPill` 是你自己的组件。各状态建议的文案：
+
+| 状态                                | 标签          | 详情               |
+| ----------------------------------- | ------------- | ------------------ |
+| `connecting`                        | 连接中        | 3 分钟前更新       |
+| `live`，`missed: false`             | 实时          | 刚刚更新           |
+| `live`，`missed: true`              | 实时 · 已刷新 | 你离开期间有更新   |
+| `paused`                            | 已暂停        | 标签页已隐藏 60 秒 |
+| `retrying`，`TOPIC_FULL`            | 4 秒后重试    | 当前读者很多       |
+| `retrying`，其他 code               | 4 秒后重试    | 更新可能延迟       |
+| `refused`，`REVOKED` 或 `FORBIDDEN` | 访问已移除    | 不再有更新         |
+
+重试标签按 `retryAt` 倒计时；在显示「实时 · 已刷新」之前先重新加载数据。
+
+每个错误码对应一种状态：
+
+| 错误码                                                                                                                 | 状态       | 是否重试       |
+| ---------------------------------------------------------------------------------------------------------------------- | ---------- | -------------- |
+| `TOPIC_FULL`                                                                                                           | `retrying` | 是             |
+| `INTERNAL_ERROR`                                                                                                       | `retrying` | 是             |
+| 请求失败：网络错误、5xx 或 `CONNECTION_NOT_FOUND`（404，服务端丢失了连接）                                             | `retrying` | 是，随重连恢复 |
+| `CONNECTION_CLOSED`（流掉线）                                                                                          | `retrying` | 是，随重连恢复 |
+| `FORBIDDEN`（来自 `onSubscribe`）                                                                                      | `refused`  | 否             |
+| `REVOKED`（来自 [`live.revoke()`](#撤销访问)）                                                                         | `refused`  | 否             |
+| `SUBSCRIPTION_LIMIT`、`INVALID_TOPIC`、`INVALID_SUBSCRIPTION_ID`、`BAD_REQUEST`、`OWNER_MISMATCH`、`PAYLOAD_TOO_LARGE` | `refused`  | 否             |
+
+每次重试和重连都会随机等待最长 `retryDelay`（默认 `1000` 毫秒）；连续失败后该上限翻倍，最高 30 秒。随机等待让同时掉线的标签页（例如部署之后）不会一起重试。`retryDelay: 0` 时上限从 1 毫秒开始，仍然翻倍。浏览器重新上线时，等待中的重连立即进行。`void/ws` 的 `connect()` 以同样方式重连。请求失败也会关闭流，因为客户端无法判断服务端应用了什么。掉线的流或失败的请求等待一次重连，重连会以流允许的最大请求体量恢复每个订阅，成功后延迟重新开始。流掉线时仍在途中的请求会通过传给 `fetch` 的 `signal` 取消，慢响应不会拖住恢复。即使请求到达了服务端（例如 `onSubscribe` 较慢之后），也会在那里被拒绝，因此不会撤销恢复。如果订阅在请求途中被替换，其 `subscribe()` 以 `CONNECTION_CLOSED` reject，替换会走新的流发出。这一切需要流的 `ready` 事件标明其 generation。在 `ready` 到达之前，或使用更早 Void 版本、不发送 `ready` 的 Worker 时，服务端无法判断请求属于哪条流，因此客户端会像旧版本那样等待每个响应后再恢复。以 `TOPIC_FULL` 或 `INTERNAL_ERROR` 被拒绝的订阅共享同一个重试计时器，会在一次请求中一起重试。要再次尝试被拒绝的订阅，用相同 `id` 调用 `subscribe()`。
+
+更早的版本会以 `TOPIC_FULL` reject `subscribe()`。现在它保持 pending 并重试；如果你的代码曾捕获 `TOPIC_FULL` 来重试或提示，请改用 `onStatus`。
+
+### 隐藏标签页
+
+每个打开的标签页持有一个连接 Durable Object，只要流保持打开就会计费。标签页隐藏 60 秒后，客户端关闭连接，其订阅变为 `paused`。标签页重新可见时，客户端重连并重新订阅。如果主题在标签页离开期间发布过，订阅回到 `live` 且 `missed: true`。重试和重连在标签页隐藏期间也会等待，除非 `releaseHiddenAfter` 为 `false`。无论哪种情况，等待中的重连在标签页可见时立即进行。更早版本会保持隐藏标签页连接；如果你的应用依赖后台标签页更新，升级时按下文设置 `releaseHiddenAfter`。
+
+主题的 Durable Object 可能在无人发布时重启，之后 Void 无法判断返回的标签页错过了什么。因此长时间离开后，即使是安静的主题也可能出现 `missed: true`，请让重新加载保持轻量。
+
+要保持后台标签页更新（例如在标签页标题显示未读数），可以关闭此行为或延长等待时间：
+
+```ts
+// src/live-client.ts
+// Keep background tabs updating (unread counts in the title):
+connectLiveStream('/live', { releaseHiddenAfter: false });
+
+// Or wait longer before releasing:
+connectLiveStream('/live', { releaseHiddenAfter: 5 * 60_000 });
+```
+
 ## 发布
 
-从任何能拿到 Void runtime env 的服务端代码中发布：
+保存文章后，把新标题发布到 `post:12`。上一个示例中订阅的读者会在浏览器控制台看到标题。
 
 ```ts
 import { live } from '../src/live';
 
 await live.publish(
   'post:12',
-  { title: 'Updated title' },
+  { title: 'A guide to wildflowers' },
   { type: 'updated', eventId: 'post-12-v8' },
 );
 ```
@@ -94,37 +338,18 @@ await live.publish(
 如果你不在某个请求或 runtime 上下文之内，请显式传入 env：
 
 ```ts
-await live.withEnv(env).publish('post:12', { title: 'Updated title' });
+await live
+  .withEnv(env)
+  .publish('post:12', { title: 'A guide to wildflowers' }, { type: 'updated' });
 ```
 
 ## 鉴权
 
-只有连接的所有者才能修改它的订阅。上面的示例允许匿名连接；已认证的流默认使用当前的 Void 用户。
+使用 Void 身份认证时，已登录用户是连接的所有者。只有该用户能修改订阅。如果你使用其他认证系统，可以用 `identifyConnection` 从已验证会话返回稳定的所有者 ID，或给 `connect()` 与 `control()` 传入相同的 `owner`。
 
-所有者决定的是谁能修改某个连接的订阅，而不是这个连接能读哪些主题。
+当 `identifyConnection` 返回 `null` 或 `undefined` 时，对于有字符串 ID 的已登录用户，Void 退回 `user:${user.id}`。没有所有者的请求会得到 `403`，除非开启 `allowAnonymousControl`。
 
-对于已认证的流，请给 `connect()` 与 `control()` 传入同一个所有者键：
-
-```ts
-return live.connect(c, { owner: `user:${session.userId}` });
-return live.control(c, { owner: `user:${session.userId}` });
-```
-
-如果所有路由都要用同样的方式推导归属关系，可以用 `identifyConnection` 定义一次：
-
-```ts
-export const live = defineLiveStream({
-  id: 'app',
-  async identifyConnection(ctx) {
-    const session = await getSession(ctx.request);
-    return session ? `user:${session.userId}` : null;
-  },
-});
-```
-
-当 `identifyConnection` 返回 `null` 或 `undefined` 时，Void 会退回当前的已认证用户，并在该用户有字符串 `id` 时使用 `user:${user.id}`。如果两条路径都得不到所有者，且没有设置 `allowAnonymousControl`，请求会以 `403` 被拒绝。
-
-没有 `onSubscribe` 时，任何通过所有者检查的连接（任意已登录用户，或在设置了 `allowAnonymousControl` 时的任意访客）都能订阅任意主题，并收到发布到该主题的全部内容。主题名往往很容易被猜到，因此请用 `onSubscribe` 决定每个主题谁能读：返回一个 `Response` 即拒绝订阅，什么都不返回即允许。
+仅凭归属关系，连接可以订阅任意主题。对于私有文章，每次读者订阅时在 `onSubscribe` 里检查读权限。这个示例中 `canReadPost` 是你的应用权限检查。读者也可以订阅自己的收件箱。返回 `Response` 拒绝其他一切。
 
 ```ts
 export const live = defineLiveStream({
@@ -139,17 +364,93 @@ export const live = defineLiveStream({
 });
 ```
 
+### 撤销访问
+
+`onSubscribe` 只在读者订阅时运行。要收回已订阅读者的访问（例如把他们从共享文档移除），先更新权限数据，再用主题和连接所有者调用 `revoke()`：
+
+```ts
+// src/members.ts
+import { deleteMembership } from './db/members';
+import { live } from './live';
+
+export async function removeMember(docId: string, userId: string): Promise<void> {
+  await deleteMembership(docId, userId); // 1. onSubscribe now refuses them
+  await live.revoke(`doc:${docId}`, `user:${userId}`); // 2. end what they already have
+}
+```
+
+`revoke()` 移除该所有者在所有标签页中对该主题的全部订阅，并向每个订阅发送 `revoked` 事件。他们的连接对其他主题保持打开。在 `revoke()` resolve 之后才开始的发布不会到达他们。
+
+使用 Void 身份认证时所有者为 `user:${user.id}`，否则为 `identifyConnection` 返回的值。匿名连接没有所有者，无法被撤销。请求之外使用 `live.withEnv(env).revoke(...)`。
+
+撤销不是封禁。读者再次订阅时仍由 `onSubscribe` 判断，所以请把权限检查保留在那里：
+
+```ts
+// src/live.ts
+import { defineLiveStream } from 'void/live';
+import { isMember } from './db/members';
+
+export const live = defineLiveStream({
+  id: 'app',
+  async onSubscribe(ctx) {
+    const doc = /^doc:(.+)$/.exec(ctx.topic);
+    if (doc && ctx.owner && (await isMember(ctx.env, doc[1], ctx.owner))) return;
+    return new Response('Forbidden', { status: 403 });
+  },
+});
+```
+
+撤销之前刚被 `onSubscribe` 允许的订阅，可能在撤销之后才落地。撤销后 5 分钟内，该主题会拒绝该所有者在撤销前检查过的订阅，并以 `REVOKED` 返回。
+
+`void/live/client` 把被撤销的订阅报告为 `refused` + `REVOKED`，并停止调用其 `onEvent`。更早版本的客户端不处理 `revoked` 事件：订阅停止接收事件而客户端不报告，等客户端重连并再次订阅时由 `onSubscribe` 判断。
+
+## 转发流
+
+当另一个应用可以在多个观看者之间共享订阅时，使用[中转](#从其他应用中转主题)。如果它需要为每位观看者分别授权和撤销，你可以用观看者的凭证按观看者转发流。GET 与 POST 都调用 `void/live` 的 `forwardLiveStream`。先认证观看者。这个示例中，应用已经在 Directory 中为该观看者取得了 token。
+
+```ts
+import { forwardLiveStream } from 'void/live';
+
+function directoryStream(request: Request, token: string) {
+  return forwardLiveStream(request, {
+    authorize(topic) {
+      if (topic !== 'announcements') {
+        return new Response('Forbidden', { status: 403 });
+      }
+    },
+    fetch(upstream) {
+      const url = new URL('/live', 'https://directory.example');
+      url.search = new URL(upstream.url).search;
+      upstream.headers.set('authorization', 'Bearer ' + token);
+      return fetch(new Request(url, upstream));
+    },
+  });
+}
+```
+
+保持目标地址固定。辅助函数用连接 ID 或已批准的控制操作构建新请求，不带浏览器的其他头部和查询参数。Directory 仍会检查连接所有者并运行自己的订阅策略。在 Directory 撤销生效订阅。
+
+如果你的路由已经解码了控制 POST，把解析后的 JSON 作为 `body` 传入。如果目标流允许超过 100 个操作，设置 `maxOperationsPerControlRequest` 与之匹配。
+
 ## 限制
 
-`void/live` 面向中小规模的扇出场景。默认情况下，一个流允许：
+默认情况下，一个流允许：
 
 - 每个浏览器连接 `256` 个生效订阅
-- 每个主题 `256` 个生效订阅
-- 每次控制请求 `100` 个订阅或退订操作
+- 每个主题 `16,384` 个生效订阅
+- 每次控制请求 `100` 个订阅或退订操作。`void/live/client` 会拆分更大的批次以符合流的限制。如果流在一秒内还没发送自己的限制，客户端每次请求最多发送 100 个操作，直到收到为止。
 - 每个连接 `100` 个排队事件
 - 每个编码后的事件信封 `64 KiB`
 
-每个生效主题最多支持 256 个订阅，与你使用多少个主题名无关。例如 `post:${postId}` 会让每篇文章各有自己的订阅上限。同一个用户开两个标签页会被算作两次。
+每个主题名有自己的限制。例如 `post:${postId}` 让每篇文章最多有 16,384 个订阅者。同一个用户开两个标签页会被算作两次。
+
+事件信封包含主题的 `cursor`，约 25 字节。Void 会对照主题当前订阅者中最长的订阅 ID 在每个分片检查事件；如果放不下，在投递给任何人之前就拒绝。
+
+### 大型主题
+
+一个主题的前 256 个订阅共享一个 Durable Object。超过 256 后，Void 每再增加 256 个订阅就添加一个 Durable Object，最多 64 个，主题名保持不变。你的代码无需改变：`publish()` 仍然只发一个请求，Void 把事件转发到每个分片。新订阅者进入还有空间的第一个分片。分片内腾出的位置在根节点得知后（下次发布或一分钟内）被复用，因此 Void 可能在此期间添加分片。主题达到分片上限后，新订阅者会逐个尝试所有分片，最后才被拒绝。
+
+每次发布消耗一个 Durable Object 请求，加上每个额外分片一个，再加上每个收到事件的连接一个。一篇 1,000 订阅者的文章用了 4 个分片，一次发布消耗 1 + 3 + 1,000 = 1,004 个请求。256 订阅者以下的主题成本与之前相同。Workers Free 每天包含 100,000 个 Durable Object 请求，频繁向大型主题发布时请留意成本。
 
 你可以按流调低限制：
 
@@ -157,15 +458,37 @@ export const live = defineLiveStream({
 export const live = defineLiveStream({
   id: 'app',
   limits: {
-    maxSubscriptionsPerTopic: 64,
+    maxSubscriptionsPerTopic: 2_000,
   },
 });
 ```
 
-`maxSubscriptionsPerTopic` 不能调到 `256` 以上。更大规模的广播请把订阅者拆分到多个应用主题，或改用专门的实时系统。
+`maxSubscriptionsPerTopic` 最高为 `16,384`。超过限制后订阅得到 `TOPIC_FULL`，浏览器客户端[重试](#订阅状态)直到有位置腾出。更大规模的广播请使用专门的实时系统。
+
+未退订就关闭的标签页会保留位置，直到 Void 发现它已离开。发布时会发现，每个主题每分钟运行的检查也会发现。主题在拒绝订阅者之前，还会检查其第一个 Durable Object 中的 256 个订阅者。
+
+## 从其他应用中转主题
+
+当另一个 Void 应用持有实时数据（例如谁在线），把它的主题中转到你的流，而不是发布副本。在 `void.config.ts` 的 `apps` 中指定应用名、服务其流的路由，以及要中转的主题：
+
+```ts
+// src/live.ts
+import { defineLiveStream } from 'void/live';
+
+export const live = defineLiveStream({
+  id: 'app',
+  relay: { dashboard: { path: '/live', topics: ['presence', 'Person:*'] } },
+});
+```
+
+你的标签页像订阅其他主题一样订阅 `dashboard:presence` 或 `dashboard:Person:1`，`onSubscribe` 仍决定谁可以订阅。`*` 段匹配一段，末尾的 `*` 匹配主题剩余部分。只要有标签页订阅，每个中转主题就对另一个应用持有一个订阅，始终以你自己的应用身份，自行重连和续传。无法判断错过了什么时，其订阅再次报告 `live` 且 `missed: true`。包括首次打开的时刻，因此主题上第一个标签页会重新拉取一次。
+
+另一个应用必须允许中转。[Live 订阅](/docs/calling-another-app#live-订阅) 涵盖两端、订阅为谁而设、限制和成本。
 
 ## 投递语义
 
-事件在同一个主题内有序，且至多投递一次。部署、回滚、重启与重连都可能丢失 live 状态，因此客户端可能错过事件。原生 HTTP 客户端在重连后必须重新订阅。
+事件在同一个主题内有序，且至多投递一次。大型主题也一样：Void 在发送下一个事件之前先把每个事件发到所有分片，因此不同分片的订阅者可能相差几毫秒收到事件，但都按发布顺序。部署、回滚、重启与重连都可能丢失 live 状态，因此客户端可能错过事件。未及时应答的连接或大型主题分片会错过该事件，而 `publish()` 仍然 resolve：重试会向其他所有人重复投递两次。分片不应答时 `revoke()` 改为 reject，因为撤销必须生效，请再次调用。原生 HTTP 客户端在重连后必须重新订阅。
+
+每个事件携带一个 `cursor`。原生 HTTP 客户端可以用 `resume` 设置为最后看到的 cursor 来重新订阅。此后如果主题期间发布过，或 Void 无法判断（例如主题重启后），结果为 `missed: true`。`revoke()` 移除订阅时，其连接收到 `revoked` 事件，数据为 `{ subscriptionId, topic, code: 'REVOKED' }`。中转主题无法判断错过了什么时，其每个订阅收到 `missed` 事件，数据为 `{ subscriptionId, topic }`。每个流以 `ready` 事件开始，数据为 `{ maxOperationsPerControlRequest, generation }`，客户端可以据此确定控制请求的体量。在每个控制请求体中，把 `generation` 连同 `connectionId` 和 `operations` 一起发回。对已经关闭或重连的流发出的请求会在改变任何订阅之前以 `CONNECTION_CLOSED` 拒绝，慢请求无法撤销客户端在新流上订阅的内容。没有 `generation` 时，服务端会把请求应用到到达时打开的那条流，因此在新流上发请求之前先等待响应。
 
 要做回放，请把事件存储在应用侧，并用 `eventId` 与 `lastEventId` 续传。Void 不存储事件，也不管理客户端状态。

@@ -59,7 +59,7 @@ void project zero-trust reconcile [--project <slug>]
 
 reader 可以查看状态。所有者或项目管理员可以保护项目、设为公开，或修复配置漂移。`public` 不会改变平台对未来项目的默认设置。部署与回滚会等待防护变更完成；如果被拒绝，在你重试之前，所有者或项目管理员可以运行 `void project zero-trust reconcile`。这些命令不适用于直连 Cloudflare 的部署。
 
-平台开启公开前扫描时，`public` 不会立即把项目设为公开。项目保持受保护，命令会打印原因与下一步该做什么。命令仍以成功状态退出，因为请求已经保存下来了。`status` 会显示待处理的请求与最近一次跳过记录：
+当平台要求由安装管理员审批公开项目时，`public` 会改为开启一个请求，项目保持受保护，直到管理员批准。平台开启公开前扫描时，`public` 也不会立即把项目设为公开。项目保持受保护，命令会打印原因与下一步该做什么。命令仍以成功状态退出，因为请求已经保存下来了。`status` 会显示待处理的请求与最近一次跳过记录：
 
 ```text
 Public request: Waiting for a security scan of dpl_a3f0 before acme-web goes public. It stays protected by Zero Trust until the scan passes.
@@ -68,7 +68,7 @@ Last bypass: Nov 17, by a project admin ("Launch today; scanner is down.")
 
 请求可能正在等待扫描、被紧急问题阻塞（请解决它们，没有跳过这回事）、没有可用的扫描结果，或需要一次新的部署。再次运行 `public` 会请求一次新的扫描。`protect` 会取消请求并让项目保持受保护。配合 `--json` 时，被阻塞的请求会带着 `"held": true` 打印已保存的状态。
 
-`bypass` 跳过扫描并把项目设为公开。所有者或项目管理员可以在请求等待中、无结果或需要重新部署时运行它（平台管理员使用 `void platform security bypass`）。它需要一个最长 4000 字符的 `--reason`，除非传入 `--yes`，否则会请求确认；`--json` 与非交互 shell 必须加 `--yes`。每次跳过都会被记录，并通过邮件发给平台管理员。跳过永远不会绕过仍未处理的紧急问题：它会被拒绝，消息里会列出需要先解决的问题。配合 `--json` 时，拒绝会打印平台错误码，例如 `security public request has urgent findings`（问题列在 `blockers` 里），或 `public request closed`（有人把项目重新保护了，或请求已先完成）。参见[项目公开前扫描](/docs/platform/administration/security-audits)。
+`bypass` 跳过扫描并把项目设为公开。所有者或项目管理员可以在请求等待中、无结果或需要重新部署时运行它（平台管理员使用 `void platform security bypass`）。它需要一个最长 4000 字符的 `--reason`，除非传入 `--yes`，否则会请求确认；`--json` 与非交互 shell 必须加 `--yes`。每次跳过都会被记录，并通过邮件发给平台管理员。跳过永远不会绕过仍未处理的紧急问题：它会被拒绝，消息里会列出需要先解决的问题。配合 `--json` 时，拒绝会打印平台错误码，例如 `security_public_request_has_urgent_findings`（问题列在 `blockers` 里），或 `public_request_closed`（有人把项目重新保护了，或请求已先完成）。参见[项目公开前扫描](/docs/platform/administration/security-audits)。
 
 ## `void project security`
 
@@ -91,6 +91,8 @@ void project security open
 ```
 
 每条命令依次使用 `--project <slug>`、`VOID_PROJECT`、已关联的项目，并都支持 `--json`。
+
+以 `-` 开头的文本需要在选项后用 `=`，如 `--comment="-1 was wrong"`；或在位置参数前加 `--`，如 `void project security comment F-12 -- "-1 was wrong"`。
 
 | 命令                                                                       | 谁可以运行                                              |
 | -------------------------------------------------------------------------- | ------------------------------------------------------- |
@@ -117,7 +119,7 @@ void project security show F-12
 
 ### 检查本地变更或扫描部署
 
-在应用目录运行 `check`，在部署前审查代码。运行 `scan` 审查完整的线上部署。
+在应用目录运行 `check`，在部署前审查代码。运行 `scan` 审查线上部署。大型应用仍在分批审查时，不带 `--client-assets` 的 `scan` 只审查下一批、最多 25 个文件。静态或 SPA 站点没有源代码，两个命令都会拒绝它。
 
 ```sh
 void project security check
@@ -126,7 +128,7 @@ void project security scan
 
 两个命令都会在请求确认之前显示所用的模型与[单次扫描花费上限](/docs/platform/administration/security-audits#消费额度)。配合 `--json` 或在非交互 shell 中请传 `--yes`。每月额度上限同样适用。
 
-- **本地变更。** `check` 会列出将要发送的 Git 已跟踪文件，包括未提交的修改。未跟踪文件、类密钥文件（如 `.env*`、密钥与 `.npmrc`）、lockfile、二进制文件与媒体文件都留在本地。每次检查最多 10,000 个文件、32 MB。仓库较大时请在应用子目录中运行。
+- **本地变更。** `check` 会列出将要发送的 Git 已跟踪文件，包括未提交的修改。未跟踪文件、类密钥文件（如 `.env*`、密钥与 `.npmrc`）、lockfile、二进制文件与媒体文件都留在本地。每次检查最多 10,000 个文件、32 MB。存储库较大时请在应用子目录中运行。
 - **线上部署。** 加 `--client-assets` 可以审查浏览器 bundle 的原始源码。请把 source map 与 bundle 一起部署（例如 `app.js.map`），或用 `sourceMappingURL` 引用它。没有 source map 时，Void 只审查 bundle。发送额外的代码可能提高花费。
 
 默认情况下 `check` 会等待结果。用 `--no-wait` 可以在检查排队时立即返回，之后用 `void project security check <check-id>` 在 30 天内查看结果。如果模型拒绝了检查，或检查结束时没有结果，命令会失败。本地检查不会更新项目的问题、发送通知邮件，也不会影响待处理的公开请求。
@@ -141,7 +143,7 @@ void project security scan
 
 ## `void project token <create|list|renew|revoke>`
 
-为单个 Void 平台项目管理可吊销的 `aud: deploy` 凭据。该凭据只能调用 `void deploy` 用到的端点；不能访问 operator、账户、写入密钥、删除项目或其他项目的路由。
+为单个 Void 平台项目管理可吊销的部署凭据。在 CI 中用它代替你自己的登录。该凭据只能调用 `void deploy` 用到的端点；不能访问 operator、账户、写入密钥、删除项目或其他项目的路由。它的值以 `void_p_` 开头，便于密钥扫描工具识别。见[令牌格式](/docs/platform/administration/access#令牌格式)。
 
 ```sh
 void project token create --name github-actions --expires-in 30
@@ -202,29 +204,41 @@ void project logs --level error --filter websocket
 ## `void project requests`
 
 ```sh
-void project requests [--status <filter>] [--range <duration>]
+void project requests [--status <filter>] [--range <duration>] [--limit <n>] [--json]
 ```
 
-显示已关联项目的请求流量，包括静态资源与不会出现在 Worker 日志里的边缘错误。
+显示已关联项目的最近请求，包括静态资源与不会出现在 Worker 日志里的边缘错误。
 
 | Flag                 | 用途                                                                                 | 默认值 |
 | -------------------- | ------------------------------------------------------------------------------------ | ------ |
 | `--status <filter>`  | 按状态码过滤：一个区间（`2xx`、`3xx`、`4xx`、`5xx`）或精确的三位数字（例如 `500`）。 | 无     |
 | `--range <duration>` | 往前回溯多久。格式：`<number><unit>`（m/h/d）。最大 7d。                             | `1h`   |
+| `--limit <n>`        | 显示该范围内最新请求中最多多少条，1 到 500。                                         | `200`  |
+| `--json`             | 以 JSON 打印请求行，便于脚本使用。                                                   | 关闭   |
 
-每行显示 `HH:MM:SS METHOD STATUS TYPE DURATION`。对于到达 Worker 的请求，请用 `void project logs` 查看 URL 级别的细节。
+每行显示时间、方法、状态、类型、耗时、主机与路径，以及 user agent。路径不含查询字符串，过长的 user agent 会截短以适配终端。`--json` 完整打印每一行，含 `host`、`path` 与 `userAgent` 字段；空字符串表示该值未被记录。
+
+```text
+17:01:14 GET  200 static   11ms  oxc.rs/docs/guide  Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) …
+```
+
+在使用[最小化运行时日志](/docs/platform/installation/cli#选择运行时日志记录什么)的平台上，行内显示主机，但不显示路径与 user agent。
 
 示例：
 
 ```sh
 void project requests --status 5xx
-void project requests --range 24h
+void project requests --range 24h --limit 500
+void project requests --range 1d --json
 ```
+
+要按天统计各页面或 user agent 的浏览量，而不是列出单条请求，请用 [`void project analytics --by`](#void-project-analytics)。
 
 ## `void project analytics`
 
 ```
 void project analytics [--range <range>] [--host <host>] [--path <path>] [--traffic <kind>] [--project <name>] [--json]
+void project analytics --by <path|ua|path,ua> [--limit <n>] [--range <range>] [--host <host>] [--path <path>] [--traffic <kind>] [--project <name>] [--json]
 void project analytics <on|off> [--project <name>] [--json]
 ```
 
@@ -236,16 +250,28 @@ void project analytics --path /pricing --range 30d
 
 在 Void 平台上，报表包含随时间变化的浏览量、来源、国家、设备、浏览器与机器人流量。直连 Cloudflare 的项目读取其 zone 的页面加载。[什么算一次页面浏览](/docs/analytics#什么算一次页面浏览)
 
-| Flag               | 用途                                                                     | 默认值     |
-| ------------------ | ------------------------------------------------------------------------ | ---------- |
-| `--range <range>`  | 时间范围：`24h`、`7d`、`30d` 或 `90d`。                                   | `7d`       |
-| `--host <host>`    | 只统计项目某个主机（例如自定义域名）的浏览。                             | 所有主机   |
-| `--path <path>`    | 只统计某个页面（例如 `/pricing`）的浏览。                                | 所有页面   |
-| `--traffic <kind>` | 排行榜统计哪类流量：`human`、`bots` 或 `all`。总计与趋势线始终包含两者。 | `human`    |
-| `--project <name>` | 读取已关联项目之外的另一个项目。                                         | 已关联项目 |
-| `--json`           | 以 JSON 打印数据，便于脚本使用。                                         | 关闭       |
+| Flag               | 用途                                                                                  | 默认值     |
+| ------------------ | ------------------------------------------------------------------------------------- | ---------- |
+| `--range <range>`  | 时间范围：`24h`、`7d`、`30d` 或 `90d`。                                               | `7d`       |
+| `--host <host>`    | 只统计项目某个主机（例如自定义域名）的浏览。                                          | 所有主机   |
+| `--path <path>`    | 只统计某个页面（例如 `/pricing`）的浏览。                                             | 所有页面   |
+| `--traffic <kind>` | 排行榜统计哪类流量：`human`、`bots` 或 `all`。总计与趋势线始终包含两者。              | `human`    |
+| `--by <columns>`   | 不输出报表，而是按 `path`、按 user agent（`ua`）或按两者组合（`path,ua`）列出浏览量。 | 报表       |
+| `--limit <n>`      | `--by` 列表的行数，1 到 1000。                                                        | `100`      |
+| `--project <name>` | 读取已关联项目之外的另一个项目。                                                      | 已关联项目 |
+| `--json`           | 以 JSON 打印数据，便于脚本使用。                                                      | 关闭       |
 
 计数是估算值，用 `≈` 标记。数字最多每分钟刷新一次。
+
+`--by` 列出浏览量最高的路径、user agent 或两者组合，过滤条件与报表相同。要查看本周哪些客户端（包括机器人）访问了你的指南：
+
+```sh
+void project analytics --by path,ua --path /docs/guide --traffic all
+```
+
+`--by ua` 使用最多 512 字节的 `User-Agent` 头。缺失值显示为 `(not recorded)`。使用最小化运行时日志的平台，`--by` 不返回行。
+
+如果 CLI 提示列表被截断，用 `--path` 或 `--host` 收窄。结果上限约 96 KB，可能在达到 `--limit` 之前停止。JSON 输出中请检查 `truncated`。
 
 平台繁忙时，报表会附带缓存数据的时长。在脚本中读取 `stale.cachedAt` 获取时间戳，并按 `stale.retryAfterSeconds` 等待后再请求新数据。没有缓存报表时，CLI 会告诉你何时重试。
 
@@ -253,17 +279,20 @@ void project analytics --path /pricing --range 30d
 
 项目保存的部署目标是 Cloudflare 时，该命令读取应用自定义域名与 zone 路由对应的 Cloudflare zone 统计：
 
-| 项目         | Void 平台                    | 直连 Cloudflare 部署                                        |
-| ------------ | ---------------------------- | ----------------------------------------------------------- |
-| 浏览量       | 页面加载与客户端跳转         | 仅页面加载                                                  |
-| 来源         | 显示                         | 不显示                                                      |
-| `--range`    | `24h`、`7d`、`30d`、`90d`    | `24h`、`7d`、`30d`                                          |
-| `--traffic`  | 过滤排行榜                   | `human` 只去掉 Cloudflare 验证的机器人；`bots` 只显示它们   |
-| `on` / `off` | 开始或停止收集               | 不可用：zone 统计始终开启                                   |
-| `--project`  | 读取另一个项目               | 不可用                                                      |
-| 需要         | 托管项目                     | 自定义域名或 zone 路由；可读统计的登录或令牌                |
+| 项目         | Void 平台                      | 直连 Cloudflare 部署                                      |
+| ------------ | ------------------------------ | --------------------------------------------------------- |
+| 浏览量       | 页面加载与客户端跳转           | 仅页面加载                                                |
+| 来源         | 显示                           | 不显示                                                    |
+| `--range`    | `24h`、`7d`、`30d`、`90d`      | `24h`、`7d`、`30d`                                        |
+| `--traffic`  | 过滤排行榜                     | `human` 只去掉 Cloudflare 验证的机器人；`bots` 只显示它们 |
+| `--by`       | 按路径与 user agent 统计浏览量 | 按路径与 user agent 统计页面加载                          |
+| `on` / `off` | 开始或停止收集                 | 不可用：zone 统计始终开启                                 |
+| `--project`  | 读取另一个项目                 | 不可用                                                    |
+| 需要         | 托管项目                       | 自定义域名或 zone 路由；可读统计的登录或令牌              |
 
-计数覆盖这些主机上的所有页面，也包括由其他 Worker 提供的路径。只在 `workers.dev` 上提供的应用没有 zone 统计。API token 需要 **Zone → Analytics → Read** 与 **Zone → Zone → Read**。参见[直连 Cloudflare 部署](/docs/analytics#直连-cloudflare-部署)。
+Zone 计数覆盖整个主机，也包括由其他 Worker 提供的路径。只在 `workers.dev` 上提供的应用，需要添加自定义域名才能使用 zone 统计。token 需要 **Zone → Analytics → Read** 与 **Zone → Zone → Read**。参见[直连 Cloudflare 部署](/docs/analytics#直连-cloudflare-部署)。
+
+当应用跨越多个 zone 时，`--by` 合并每个 zone 的前 1,000 行。各 zone 前 1,000 之外的行可能缺失或统计不足。CLI 会标记报表为部分结果；JSON 输出中请检查 `partial`。
 
 ## `void project rollback [deployId]`
 
@@ -312,9 +341,11 @@ Void 在发起取消请求之前会先请求确认。
 
 ## `void project delete [name]`
 
-永久删除一个托管 Void 项目及它的全部资源（数据库、KV namespace、R2 bucket、部署）。需要手动输入项目 slug 确认；`--force`（`-f`）可跳过提示。
+永久删除一个托管 Void 项目及它的全部资源（数据库、KV namespace、R2 bucket 与[其中的文件](/docs/storage#删除项目)、部署）。需要手动输入项目 slug 确认；`--force`（`-f`）可跳过提示。
 
-省略 `[name]` 时使用已关联的项目。
+删除后，slug 与任何邮件别名会[保留 30 天](/docs/platform/administration/projects)：只有你或平台管理员可以复用。
+
+省略 `[name]` 时删除已关联的项目。在脚本中请把名字加上引号，如 `void project delete "$NAME"`，这样变量为空时 Void 会停止。
 
 对直连 Cloudflare 的目标，该命令会拒绝执行。推断出来的资源可能被共享，因此 Void 从不自动拆除；请自行确认归属，并用 Cloudflare 的工具显式删除资源。
 

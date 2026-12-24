@@ -13,6 +13,24 @@ import type { CloudContext } from 'void';
 
 经过[校验器中间件](/docs/integrations/hono#第三方中间件)之后，处理器的 `c` 是 `CloudContext<{ out: { json: ... } }>`。这个类型参数是 Hono 的输入类型，决定 `c.req.valid()` 的类型。
 
+### `c.isPageRequest()` / `c.isClientNavigation()` / `c.isPrefetch()`
+
+判断一个请求是否以及如何渲染页面。`c.isPageRequest()` 在 Void 以页面应答时返回 `true`：页面的 loader 或 action，或[未找到页面](/docs/pages-routing/errors)。`c.isClientNavigation()` 对客户端导航或预取返回 `true`，完整页面加载时返回 `false`。`c.isPrefetch()` 仅在预取时返回 `true`。
+
+三者在全局中间件、页面的 loader 与 action，以及传给其 `defineHandler()` 的中间件中都可判断。对[服务端路由](/docs/server-routing)的请求返回 `false`。它们作用于 [Void Pages](/docs/pages-routing)：在没有 Pages 的应用中（例如 SSR 应用，或 Astro、TanStack Start 这类框架），始终返回 `false`。
+
+`c.isPageRequest()` 在中间件运行之前，根据匹配 URL 的路由判断。`c.rewrite()` 会对其目标再次给出判断。对于匹配不到任何路由的 URL，即使该 URL 实际由静态文件应答，只要未找到页面会应答，它就返回 `true`。
+
+调用 `c.isPrefetch()` 会给客户端导航响应加上 `Vary: Purpose`，且预取之后的导航会重新运行 loader，而不复用它。在完整页面加载渲染期间调用这两类方法，会使该页面的数据不进入客户端导航。请在 loader 返回之前调用，不要在延迟 prop 中调用。参见[客户端导航与预取](/docs/pages-routing/loaders)与[共享数据](/docs/pages-routing/layouts)。
+
+```ts
+interface CloudContext {
+  isPageRequest(): boolean;
+  isClientNavigation(): boolean;
+  isPrefetch(): boolean;
+}
+```
+
 ## `CloudEnv`
 
 Void Worker 使用的 Hono 环境类型。它在 Hono 的 `Env` 之上扩展了 Cloudflare 绑定与上下文变量。
@@ -28,6 +46,7 @@ interface CloudEnv extends Env {
     ASSETS: { fetch(request: Request): Promise<Response> };
     [key: string]: unknown;
   };
+  // 加上 CloudContextVariables 未声明的 Hono ContextVariableMap 键。
   Variables: CloudContextVariables;
 }
 ```
@@ -40,6 +59,9 @@ interface CloudEnv extends Env {
 interface CloudContextVariables {
   user: AuthUser | null;
   session: AuthSession | null;
+  headDefaults?: HeadConfig;
+  /** void.config.ts 中设置了 `csp` 时本次请求的策略。可另设一个，或设为 false 表示无策略。 */
+  csp?: CspConfig | false;
   [key: string]: unknown;
 }
 ```
@@ -55,6 +77,10 @@ declare module 'void' {
 
 // c.get("requestId") → string
 ```
+
+`CspConfig` 是 `void.config.ts` 中 `csp` 的类型：`import type { CspConfig } from 'void/config'`。参见[内容安全策略](/docs/pages-routing/content-security-policy)。
+
+Hono `ContextVariableMap` 中声明的变量，例如 `hono/secure-headers` 的 `secureHeadersNonce`，也带有类型。如果两者都声明了同一个键，`CloudContextVariables` 类型作用于 `c.get()` 与 `c.set()`。
 
 细节见[类型安全](/docs/type-safety)。
 
@@ -89,7 +115,7 @@ interface HeadDescriptor {
 
 页面 `defineHead` 的结果、中间件 `headDefaults`，或 `void.config.ts` 中的 `head` 字段都使用 `HeadConfig`。它接受 [`HeadDescriptor`](#headdescriptor) 中的字段，并额外支持 `titleTemplate`。
 
-例如，`titleTemplate: "%s | My Site"` 会把 `About` 变成 `About | My Site`。页面可以提供自己的模板，或把它设为 `""` 以按原样使用标题。否则 Void 会使用中间件的模板，再退回到 `void.config.ts` 中的模板。
+例如，`titleTemplate: "%s | My Site"` 会把 `About` 变成 `About | My Site`。页面可以提供自己的模板，或把它设为 `""` 以按原样使用标题。否则 Void 会使用中间件的模板，再退回到 `void.config.ts` 中的模板。中间件或 `void.config.ts` 提供的默认 `title`，在页面没有标题时按原样使用。
 
 ```ts
 type HeadConfig = HeadDescriptor & {
@@ -124,11 +150,12 @@ routeUrl('/users/[id]', {
 // /users/42?tab=activity#details
 ```
 
-| 选项     | 类型                | 说明                                                           |
-| -------- | ------------------- | -------------------------------------------------------------- |
-| `params` | 随路由而定          | 动态路由必填。每个参数接受 `string` 或 `number`。              |
-| `query`  | `PageQueryInput<P>` | 查询参数。数组会变成重复的键；`null` 与 `undefined` 会被省略。 |
-| `hash`   | `string`            | URL 片段，例如 `'details'` 或 `'#details'`。                   |
+| 选项            | 类型                         | 说明                                                                      |
+| --------------- | ---------------------------- | ------------------------------------------------------------------------- |
+| `params`        | 随路由而定                   | 动态路由必填。每个参数接受 `string` 或 `number`。                         |
+| `query`         | `PageQueryInput<P>`          | 查询参数。数组会变成重复的键；`null` 与 `undefined` 会被省略。            |
+| `queryDefaults` | `PageQueryInput<P>` 的可选键 | schema 允许省略的键。取值等于给定默认值时不进入 URL。默认值需要显式传入。 |
+| `hash`          | `string`                     | URL 片段，例如 `'details'` 或 `'#details'`。                              |
 
 静态路由接受可选的 `query` 与 `hash` 选项。需要 URL 编码时，请传入原始的参数值。通配（catch-all）参数会保留各段之间的 `/` 分隔符。无效或缺失的路径参数会抛出 `TypeError`。
 
@@ -140,24 +167,37 @@ routeUrl('/users/[id]', {
 
 这些类型从 `void/routes` 导入：
 
-| 类型                  | 说明                                                                                   |
-| --------------------- | -------------------------------------------------------------------------------------- |
-| `RoutePathMap`        | 生成的映射表：页面、HTTP 与 WebSocket 路由模式到它们参数名。                           |
-| `RoutePath`           | `RoutePathMap` 中已知路由模式的联合类型。                                              |
-| `PagePathMap`         | 生成的映射表：页面模式到它们的参数名。                                                 |
-| `PagePath`            | `PagePathMap` 中页面模式的联合类型；`useParams()` 接受它。                             |
-| `PageParams<P>`       | 页面 `P` 收到的参数，例如 `/users/[id]` 对应 `{ id: string }`。                        |
-| `PageQueryMap`        | 生成的映射表：页面模式到 loader 查询 schema 的输入与输出类型。                         |
-| `PageQueryInput<P>`   | 指向页面 `P` 的链接可接受的查询取值；页面没有查询 schema 时为 `RouteQuery`。           |
-| `PageQuery<P>`        | 页面 `P` 读取的查询取值：设置了 `exposeQuery` 时为校验后的值，否则为查询字符串。       |
-| `RouteOptions<P>`     | 某个路由模式 `P` 的选项，包括必填的 `params`、可选的 `query` 与 `hash`。               |
-| `RouteDestination<P>` | `{ pathname: P }` 加上 `RouteOptions<P>`。省略 `P` 时默认覆盖所有已知路由。            |
-| `RouteUrl`            | 你的某条路由的 URL，由 `routeUrl()` 返回。未开启 `typedRoutes` 时是 `string`。         |
-| `Href`                | 一个 `RouteUrl`、同页的查询串或 hash，或外部 URL。未开启 `typedRoutes` 时是 `string`。 |
-| `RouteUrlInput`       | `Href`、`URL` 或 `RouteDestination`；router 的导航方法与 `c.redirect()` 都接受它。     |
-| `RouteQuery`          | 查询键到 `RouteQueryValue`（或其只读数组）的映射。                                     |
-| `RouteQueryValue`     | `string`、`number`、`boolean`、`null` 或 `undefined`。                                 |
+| 类型                  | 说明                                                                                      |
+| --------------------- | ----------------------------------------------------------------------------------------- |
+| `RoutePathMap`        | 生成的映射表：页面、HTTP 与 WebSocket 路由模式到它们参数名。                              |
+| `RoutePath`           | `RoutePathMap` 中已知路由模式的联合类型。                                                 |
+| `MiddlewarePaths`     | 全局 middleware 的路径模式非空数组，参见 [MiddlewarePaths](#middlewarepaths)。            |
+| `PagePathMap`         | 生成的映射表：页面模式到它们的参数名。                                                    |
+| `PagePath`            | `PagePathMap` 中页面模式的联合类型；`useParams()` 接受它。                                |
+| `PageParams<P>`       | 页面 `P` 收到的参数，例如 `/users/[id]` 对应 `{ id: string }`。                           |
+| `PageQueryMap`        | 生成的映射表：页面模式到 loader 查询 schema 的输入与输出类型。                            |
+| `PageQueryInput<P>`   | 指向页面 `P` 的链接可接受的查询取值；页面没有查询 schema 时为 `RouteQuery`。              |
+| `PageQuery<P>`        | 页面 `P` 读取的查询取值：设置了 `exposeQuery` 时为校验后的值，否则为查询字符串。          |
+| `RouteOptions<P>`     | 某个路由模式 `P` 的选项，包括必填的 `params`、可选的 `query`、`queryDefaults` 与 `hash`。 |
+| `RouteDestination<P>` | `{ pathname: P }` 加上 `RouteOptions<P>`。省略 `P` 时默认覆盖所有已知路由。               |
+| `RouteUrl`            | 你的某条路由的 URL，由 `routeUrl()` 返回。未开启 `typedRoutes` 时是 `string`。            |
+| `Href`                | 一个 `RouteUrl`、同页的查询串或 hash，或外部 URL。未开启 `typedRoutes` 时是 `string`。    |
+| `RouteUrlInput`       | `Href`、`URL` 或 `RouteDestination`；router 的导航方法与 `c.redirect()` 都接受它。        |
+| `RouteQuery`          | 查询键到 `RouteQueryValue`（或其只读数组）的映射。                                        |
+| `RouteQueryValue`     | `string`、`number`、`boolean`、`null` 或 `undefined`。                                    |
 
 把动态页面的 `getPrerenderPaths()` 标注为 `Promise<PageParams<P>[]>`，TypeScript 就会检查这些参数名。见[预渲染路径](/docs/type-safety)。
 
 `typedRoutes` 指的是 [`routing.typedRoutes`](/docs/config)。见[检查 URL 字符串](/docs/type-safety)。
+
+### `MiddlewarePaths`
+
+在 `middleware/` 下的文件中，把 `export const paths` 声明为字面量路径的非空数组。用 `satisfies MiddlewarePaths` 可以对照生成的路由校验精确路径，并对照这些路由及其父路径校验子树根。
+
+- `/account` 精确匹配该路径。
+- `/account/**` 匹配 `/account` 及其下的所有路径。
+- `/**` 匹配所有路径。
+
+`[id]`、`~[username]` 这类单段路由参数可用于精确模式与子树模式。Void 在每次派发时测试路由器使用的同一条解码路径，包括重写之后。每个文件在一次派发中最多运行一次。省略 `paths` 的文件会在全局中间件链经过的每个请求上运行。
+
+示例见[保护 Pages 的一个分区](/docs/server-routing)。

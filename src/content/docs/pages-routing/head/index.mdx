@@ -42,20 +42,25 @@ export const head = defineHead<Props>((c, props) => {
 
 在 `void.config.ts` 中设置站点级的 head 默认值：
 
-```json title="void.config.ts"
-{
-  "head": {
-    "titleTemplate": "%s | My Site",
-    "htmlAttrs": { "lang": "en" },
-    "meta": [
-      { "charset": "utf-8" },
-      { "name": "viewport", "content": "width=device-width, initial-scale=1" }
-    ]
-  }
-}
+```ts title="void.config.ts"
+import { defineConfig } from 'void/config';
+
+export default defineConfig({
+  head: {
+    title: 'My Site',
+    titleTemplate: '%s | My Site',
+    htmlAttrs: { lang: 'en' },
+    meta: [
+      { charset: 'utf-8' },
+      { name: 'viewport', content: 'width=device-width, initial-scale=1' },
+    ],
+  },
+});
 ```
 
 `titleTemplate` 包裹页面标题，`%s` 会被 `head()` 返回的 `title` 替换。按上面的模板，返回 `{ title: "About" }` 的页面产出 `<title>About | My Site</title>`。
+
+`title` 是未设置标题的页面的默认值，按原文使用。没有标题的页面产出 `<title>My Site</title>`，而不是 `My Site | My Site`。
 
 ## 中间件默认值
 
@@ -113,14 +118,22 @@ export const head = defineHead(() => ({
 
 多个层同时提供 head 数据时，按下面的规则合并：
 
-| 字段        | 行为                                                                                     |
-| ----------- | ---------------------------------------------------------------------------------------- |
-| `title`     | 页面优先。`titleTemplate` 取页面的，否则取中间件的，再否则取配置的，用来包裹胜出的标题。 |
-| `meta`      | 按 `name` 或 `property` 去重。页面条目覆盖相同的键，不冲突的条目追加在后面。             |
-| `link`      | 依次拼接：先配置，再中间件，最后页面。                                                   |
-| `script`    | 依次拼接：先配置，再中间件，最后页面。                                                   |
-| `htmlAttrs` | 浅合并，冲突时页面优先。                                                                 |
-| `bodyAttrs` | 浅合并，冲突时页面优先。                                                                 |
+| 字段        | 行为                                                                                                                          |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `title`     | 页面优先，由页面的 `titleTemplate`（否则取中间件的，再否则取配置的）包裹。页面没有标题时，中间件或配置的 `title` 按原文使用。 |
+| `meta`      | 按 `name` 或 `property` 去重。页面条目覆盖相同的键，不冲突的条目追加在后面。                                                  |
+| `link`      | 依次拼接：先配置，再中间件，最后页面。                                                                                        |
+| `script`    | 依次拼接：先配置，再中间件，最后页面。                                                                                        |
+| `htmlAttrs` | 浅合并，冲突时页面优先。                                                                                                      |
+| `bodyAttrs` | 浅合并，冲突时页面优先。                                                                                                      |
+
+配置或中间件的默认 `title` 过去也会被模板包裹。如果依赖了这一行为，请在默认值中写完整标题，例如 `title: 'Dashboard | My Site'`。
+
+## Content Security Policy
+
+要从每个页面发送严格的、基于 nonce 的策略，在 `void.config.ts` 中设置 `csp`。见[内容安全策略](/docs/pages-routing/content-security-policy)，包括组件中用 `useNonce()` 处理内联标签的[用法](/docs/pages-routing/content-security-policy#内联样式与脚本)。
+
+在 nonce 策略下，Void 渲染时会给每个 `head.script` 条目加上 nonce。不要自己在它们上面设置 `nonce`：Void 会忽略它，并把它从发往浏览器的页面数据中剔除。
 
 ## 社交预览 URL
 
@@ -191,6 +204,156 @@ Your content here...
 标题、meta 标签与 link 会在客户端导航时自动更新。
 
 `script`、`htmlAttrs` 与 `bodyAttrs` 只在 SSR 时生效。
+
+### 从组件设置 head
+
+有些 head 内容只有在页面渲染于浏览器之后才知道，例如从客户端缓存读取的名字。组件挂载期间调用 `useHead()` 设置标题、meta 标签或链接。Vue、Svelte 与 Solid 传入函数，让 head 跟随你的响应式状态：
+
+```tsx title="React"
+// pages/users/[id].tsx
+import { useHead } from '@void/react';
+
+export default function Profile() {
+  const user = useCachedUser(); // 加载后为 { handle, name, avatarUrl }
+
+  useHead({
+    title: user ? `~${user.handle} · ${user.name}` : undefined,
+    link: user ? [{ rel: 'icon', href: user.avatarUrl }] : [],
+  });
+
+  return <h1>{user?.name}</h1>;
+}
+```
+
+```vue title="Vue"
+<!-- pages/users/[id].vue -->
+<script setup lang="ts">
+import { useHead } from '@void/vue';
+
+const user = useCachedUser(); // 指向 { handle, name, avatarUrl } 的 ref，加载后可用
+
+useHead(() => ({
+  title: user.value ? `~${user.value.handle} · ${user.value.name}` : undefined,
+  link: user.value ? [{ rel: 'icon', href: user.value.avatarUrl }] : [],
+}));
+</script>
+
+<template>
+  <h1>{{ user?.name }}</h1>
+</template>
+```
+
+```svelte title="Svelte"
+<!-- pages/users/[id].svelte -->
+<script lang="ts">
+  import { useHead } from '@void/svelte';
+
+  const cache = useCachedUser(); // cache.user 加载后为 { handle, name, avatarUrl }
+
+  useHead(() => ({
+    title: cache.user ? `~${cache.user.handle} · ${cache.user.name}` : undefined,
+    link: cache.user ? [{ rel: 'icon', href: cache.user.avatarUrl }] : [],
+  }));
+</script>
+
+<h1>{cache.user?.name}</h1>
+```
+
+```tsx title="Solid"
+// pages/users/[id].tsx
+import { useHead } from '@void/solid';
+
+export default function Profile() {
+  const user = useCachedUser(); // 访问器，加载后为 { handle, name, avatarUrl }
+
+  useHead(() => {
+    const current = user();
+    return {
+      title: current ? `~${current.handle} · ${current.name}` : undefined,
+      link: current ? [{ rel: 'icon', href: current.avatarUrl }] : [],
+    };
+  });
+
+  return <h1>{user()?.name}</h1>;
+}
+```
+
+`useHead()` 的覆盖在其组件卸载时结束。把它放进共享布局，在布局的页面之间导航时保留覆盖。
+
+`useHead()` 按以下方式修改页面 head：
+
+- `title` 替换页面标题，由与页面自身相同的 [`titleTemplate`](#页面标题模板) 包裹。随它传入 `titleTemplate` 可使用另一套模板，传 `''` 则按原文使用标题。
+- 不带 `title` 的 `titleTemplate` 包裹页面当前标题，位于页面自身模板之外。见[给每个标题加前缀](#给每个标题加前缀)。
+- `meta` 条目替换相同 `name` 或 `property` 的条目。
+- `icon` 链接替换配置、中间件或 `head()` 中的所有图标链接，因此上面的图标会同时替换 `.ico` 与 `.svg`；`apple-touch-icon` 不受影响。`apple-touch-icon`、`mask-icon`、`canonical` 或 `manifest` 链接替换相同 `rel` 的条目；`alternate` 链接替换相同 `hreflang`、`type` 与 `media` 的条目。其他链接（如 `stylesheet` 或 `preconnect`）追加在页面链接旁边。
+
+多个组件调用 `useHead()` 时，子组件优先于父组件，后挂载的组件优先于已在页面上的组件。只含 `titleTemplate` 的调用改为嵌套：子组件或后调用的模板包裹在其他模板之外。Vue 中被 `<KeepAlive>` 缓存的组件在非激活状态下会移除自己的改动。
+
+### 给每个标题加前缀
+
+要在浏览器标签页显示未读数量，在布局中调用只含 `titleTemplate` 的 `useHead()`。它包裹当前页面的现有标题：
+
+```tsx title="React"
+// pages/layout.tsx
+import { useHead } from '@void/react';
+import type { ReactNode } from 'react';
+
+export default function Layout({ children }: { children: ReactNode }) {
+  const unread = useUnreadCount(); // 来自客户端状态的数字
+
+  useHead({ titleTemplate: unread > 0 ? `(${unread}) %s` : undefined });
+
+  return <main>{children}</main>;
+}
+```
+
+```vue title="Vue"
+<!-- pages/layout.vue -->
+<script setup lang="ts">
+import { useHead } from '@void/vue';
+
+const unread = useUnreadCount(); // 指向数字的 ref，来自客户端状态
+
+useHead(() => ({ titleTemplate: unread.value > 0 ? `(${unread.value}) %s` : undefined }));
+</script>
+
+<template>
+  <main><slot /></main>
+</template>
+```
+
+```svelte title="Svelte"
+<!-- pages/layout.svelte -->
+<script lang="ts">
+  import type { Snippet } from 'svelte';
+  import { useHead } from '@void/svelte';
+
+  let { children }: { children: Snippet } = $props();
+  const inbox = useUnreadCount(); // inbox.unread 是来自客户端状态的数字
+
+  useHead(() => ({ titleTemplate: inbox.unread > 0 ? `(${inbox.unread}) %s` : undefined }));
+</script>
+
+<main>{@render children()}</main>
+```
+
+```tsx title="Solid"
+// pages/layout.tsx
+import { useHead } from '@void/solid';
+import type { JSX } from 'solid-js';
+
+export default function Layout(props: { children: JSX.Element }) {
+  const unread = useUnreadCount(); // 访问器，来自客户端状态的数字
+
+  useHead(() => ({ titleTemplate: unread() > 0 ? `(${unread()}) %s` : undefined }));
+
+  return <main>{props.children}</main>;
+}
+```
+
+按上面的[站点默认值](#站点默认值)，有 3 条未读消息时，About 页面显示 `(3) About | My Site`，没有标题的页面显示 `(3) My Site`。在布局的页面之间导航时前缀会跟随，数量降到零时消失。
+
+爬虫应看到的标题与元数据请在 `head()` 中设置。`useHead()` 在客户端导航页面的 hydration 之后生效。岛屿页面使用服务端渲染的 head。
 
 <Callout type="info">
   `head()` 在服务端运行且能拿到解析后的 loader

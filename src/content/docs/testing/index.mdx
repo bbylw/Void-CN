@@ -1,23 +1,169 @@
 ---
 title: 测试
-description: 用 Vitest 与 Vite+ 运行测试，mock Cloudflare 绑定，并用内置测试装置测试邮件。
+description: 通过 HTTP 测试构建后的 Worker，针对本地 D1、KV、R2 运行函数，并用 Vitest 测试房间与邮件。
 ---
 
-Void 应用使用 [Vitest](https://vitest.dev/)。用 Vite+ 时，运行测试：
+Void 应用通过 Vite+ 使用 [Vitest](https://vitest.dev/)。运行测试：
 
-```sh
+```bash
 vp test
 ```
 
-从 `vite-plus/test` 导入 `it`、`expect` 等测试 API。如果你当初选的是 Vite 而不是 Vite+，请把 `vitest` 装成 dev 依赖，并在导入和命令里都用 `vitest`。
+从 `vite-plus/test` 导入 `it`、`expect` 等测试 API。如果你把 Void 加到一个使用纯 Vite 的既有项目里，请把 `vitest` 装成 dev 依赖，并在导入和命令里都用 `vitest`。
 
 Vitest 使用你的 `vite.config.ts`。`void/*`、`@schema` 这类导入无需额外的测试配置就能工作。
 
 把测试放在 `tests/`，或者放在被测代码旁边的 `src/` 里。不要把测试文件放进[约定目录](/docs/reference/structure)（例如 `routes/` 和 `pages/`），否则 Void 会把它们当成应用路由。
 
+用 [`createTestEnv()`](#绑定) 在 Node.js 中带着本地绑定或测试用户调用函数。用 [`createTestApp()`](#测试构建后的应用) 经构建后 Worker 的中间件、路由、页面与资源发送 HTTP 请求。
+
+## 测试构建后的应用
+
+运行测试之前先构建应用。`createTestApp()` 在本地 Workers 运行时中提供 `.cloudflare/output/` 里的默认 Worker。改动应用后需要重新构建，即使在 watch 模式下也是如此。
+
+```bash
+vp build
+vp test run
+```
+
+它支持 Void Pages（React、Vue、Svelte 与 Solid）、TanStack Start、React Router 与 vinext。你可以把 [预渲染页面](/docs/ssg) 与 `output: 'static'` 连同动态路由一起测试。不支持没有 Worker 的静态站点、Node.js、Bun 与 Deno 目标、SvelteKit、Nuxt、Analog 与 Astro。
+
+例如，在启用了邮箱密码注册的应用中，用 [`requireAuth()`](/docs/auth) 保护一个资料路由：
+
+```ts
+// routes/api/profile.ts
+import { defineHandler } from 'void';
+import { requireAuth } from 'void/auth';
+
+export const GET = defineHandler((c) => ({ email: requireAuth(c).email }));
+```
+
+检查该路由会拒绝未登录访客。然后通过 Better Auth 注册，并在下一个请求中带上会话 cookie。
+
+```ts
+// tests/profile.test.ts
+import { afterAll, beforeAll, beforeEach, expect, it } from 'vite-plus/test';
+import { createTestApp, type TestApp } from 'void/testing';
+
+let app: TestApp;
+beforeAll(async () => {
+  app = await createTestApp();
+});
+beforeEach(() => app.reset());
+afterAll(() => app.dispose());
+
+it('requires a session', async () => {
+  expect((await app.fetch('/api/profile')).status).toBe(401);
+});
+
+it('returns the signed-in email', async () => {
+  const signUp = await app.fetch('/api/auth/sign-up/email', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin: app.url.origin },
+    body: JSON.stringify({
+      name: 'Ada',
+      email: 'ada@example.com',
+      password: 'correct horse battery',
+    }),
+  });
+  expect(signUp.status, JSON.stringify(app.logs)).toBe(200);
+  const cookie = signUp.headers
+    .getSetCookie()
+    .map((value) => value.split(';')[0])
+    .join('; ');
+  const profile = await app.fetch('/api/profile', { headers: { cookie } });
+  expect(await profile.json()).toEqual({ email: 'ada@example.com' });
+});
+```
+
+如果某个请求返回 `500`，查看 `app.logs` 中的运行时消息与未捕获错误。每条记录都有 `level` 与 `message`。
+
+### 测试数据与配置
+
+- `createTestApp()` 使用当前目录。传入 `root` 可选择另一个项目。在 D1 应用中，它会应用你的迁移，并在启用身份认证时创建 Better Auth 表。除非你传入一个，否则 Void 会提供仅用于测试的 `BETTER_AUTH_SECRET`。
+- 你的身份认证配置读取与 Worker 相同的 vars，因此 Better Auth 表包含它添加的所有字段。如果某个 var 改变了这些表，请在 `vp build` 的环境中给它相同的值。构建会固定 Better Auth 使用的列，不一致会导致身份认证请求失败，例如注册返回 `422`。
+- 通过 `createTestApp({ vars: { API_KEY: 'test', LIMIT: 3, ENABLED: true } })` 传入所需值。字符串、有限数值与布尔值可以覆盖 vars 与密钥。D1、KV 等资源绑定无法替换。Worker 不从 `.env`、`.dev.vars` 或 shell 读取任何值，因此未传入的密钥保持未设置。
+- PostgreSQL 或 MySQL 应用在 `vars.DATABASE_URL` 中传入测试数据库 URL。Void 不会迁移或重置该数据库，因此在测试运行前创建好它的表（包括 Better Auth 表）。没有本地连接串时，Void 会省略 Hyperdrive 绑定。如果你配置了连接串，测试前在 shell 中取消设置 `CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_<BINDING>`。若该变量会覆盖已配置的连接，Void 会停止启动或重置。
+- 对 `queues/inbox.ts` 使用本地队列生产者，例如 `app.env.QUEUE_INBOX`。与预览环境一样，Void 会跳过 env schema 保留的名称。
+- 用 `app.env` 填充或检查绑定，用 `app.url` 连接浏览器或 WebSocket 客户端。两者都在测试内部读取。使用之后，`app.reset()` 会启动一个新的 Worker，替换绑定、重新应用迁移并清空日志。URL 可能变化。如果还没有使用 `fetch`、`env` 或 `url`，第一次重置不产生任何作用。
+- 只有应用的默认 Worker 运行。通过服务绑定调用其他 Worker（包括辅助 Worker）会失败。沙箱不可用，因此 `getSandbox()` 会以缺少绑定的错误失败。
+- 绑定尽可能在本地运行。[AI Search](/docs/ai-search) 命名空间使用本地关键词索引。对 Workers AI 等仅远程绑定的调用会以桩错误失败。Worker 运行在 Node.js 之外，因此 `vi.mock()` 无法替换它的导入。要拦截 Worker 的出站 HTTP 请求，在 Node.js 中用 `vi.spyOn(globalThis, 'fetch')` 或 MSW mock `globalThis.fetch`。
+
 ## 绑定
 
-测试在 Node.js 中运行，不会启动 Worker，也不会应用本地迁移。要测试用到 D1、KV、R2 或其他绑定的代码，请用 [`vi.mock()`](https://vitest.dev/api/vi#vi-mock) mock 掉对应模块。
+测试在 Node.js 中运行，不会启动 Worker，也不会应用本地迁移。要让使用 `void/db`、`void/kv` 或 `void/storage` 的代码在真实本地资源上运行，从 `void/testing` 创建一个测试环境 `createTestEnv()`。
+
+例如，下面这个函数添加一个用户：
+
+```ts
+// src/users.ts
+import { users } from '@schema';
+import { db } from 'void/db';
+
+export async function addUser(name: string, email: string) {
+  await db.insert(users).values({ name, email });
+  return db.select().from(users);
+}
+```
+
+在 `t.run()` 中调用它：
+
+```ts
+// src/users.test.ts
+import { afterAll, beforeAll, beforeEach, expect, it } from 'vite-plus/test';
+import { createTestEnv, type TestEnv } from 'void/testing';
+import { addUser } from './users';
+
+let t: TestEnv;
+beforeAll(async () => {
+  t = await createTestEnv();
+});
+beforeEach(() => t.reset());
+afterAll(() => t.dispose());
+
+it('adds a user', async () => {
+  const rows = await t.run(() => addUser('Ada', 'ada@example.com'));
+  expect(rows).toHaveLength(1);
+});
+```
+
+`createTestEnv()` 按配置名提供应用的 D1、KV 与 R2 绑定，包括在 Wrangler 配置中声明的绑定。它会应用 `db/migrations/*.sql`，并在启用身份认证时创建 Better Auth 表。每个测试文件拥有各自的内存资源。
+
+测试之间调用 `t.reset()` 清空 KV 与 R2，并把 D1 恢复到刚完成迁移时的状态，包括种子行与 AUTOINCREMENT 计数器。`t.env` 中的绑定保持其标识。重置前等待未决的写入与分段上传完成，以便它们在发起它们的测试中收尾。
+
+把对 `void/db`、`void/kv` 与 `void/storage` 的调用包在 `t.run()` 中。每次调用都有自己的请求上下文，包括对 `setSession()` 与 `getBookmark()` 的支持。要直接准备测试夹具，使用 `t.env` 中的底层绑定，例如 `t.env.DB`。
+
+传入 `user` 可让 `getUser()` 在一次调用中返回已登录用户，或传入 `session` 让 `getSession()` 返回。这不会运行 Better Auth。
+
+```ts
+import { getUser } from 'void/auth';
+
+const ada = {
+  id: 'u1',
+  name: 'Ada',
+  email: 'ada@example.com',
+  emailVerified: true,
+  image: null,
+  createdAt: new Date(),
+  updatedAt: new Date(),
+};
+
+it('reads the signed-in user', async () => {
+  expect(await t.run(() => getUser()?.id, { user: ada })).toBe('u1');
+});
+```
+
+要添加其他环境值，或用自己的假实现替换绑定，传入 `vars`：
+
+```ts
+const t = await createTestEnv({ vars: { STRIPE_KEY: 'sk_test_123' } });
+```
+
+测试环境为 SQLite 应用提供 D1。PostgreSQL 与 MySQL 应用在 `vars` 中传入自己的 `DATABASE_URL`。
+
+### Mock 模块
+
+对于不需要本地资源的单元测试，用 [`vi.mock()`](https://vitest.dev/api/vi#vi-mock) mock 掉对应模块。
 
 比如下面这个函数用 KV 统计访问次数：
 
@@ -56,6 +202,110 @@ it('counts visits', async () => {
   expect(await countVisit()).toBe(2);
 });
 ```
+
+### 请求状态
+
+每次 `t.run()` 就是一个请求，因此[请求局部变量](/docs/request-state)在每次调用时都重新开始。配合指南中的[请求缓存](/docs/request-state)：
+
+```ts
+// src/request-cache.test.ts
+import { expect, it, vi } from 'vite-plus/test';
+import { createTestEnv } from 'void/testing';
+import { cached } from './request-cache';
+
+it('loads a key once per request', async () => {
+  const t = await createTestEnv();
+  const load = vi.fn(async () => ({ name: 'Ada' }));
+  await t.run(async () => {
+    await cached('author:ada', load);
+    await cached('author:ada', load);
+  });
+  await t.run(() => cached('author:ada', load));
+  expect(load).toHaveBeenCalledTimes(2);
+  await t.dispose();
+});
+```
+
+### 后台任务
+
+当你的函数以及它交给 [`waitUntil()`](/docs/server-routing) 的任务完成后，`t.run()` 才 resolve，因此你可以断言这些任务做了什么。它以第一个失败 reject。
+
+房间或 Durable Object 在测试的本地 Worker 中启动的任务，进入该对象自己的 `waitUntil`，因此 `t.run()` 不会等待它。
+
+```ts
+// src/posts.test.ts
+import { expect, it } from 'vite-plus/test';
+import { createTestEnv } from 'void/testing';
+import { listAudits } from './audit';
+import { updatePost } from './posts';
+
+it('records an audit event for each update', async () => {
+  const t = await createTestEnv();
+  await t.run(() => updatePost('12', 'Hello'));
+  expect(await t.run(() => listAudits())).toEqual([{ event: 'post.updated', id: '12' }]);
+  await t.dispose();
+});
+```
+
+## 应用间调用
+
+对于会[调用另一个应用](/docs/calling-another-app)或被其他应用调用的应用：
+
+- `createTestApp().fetch(path, { caller: { app, person } })` 经构建后的 Worker 发送一次来自其他应用的调用，Worker 会检查 `callers` 与 `allowApps`。
+- `createTestEnv({ apps: { inbox: (request) => Response.json(...) } })` 代替 `callApp()` 到达的应用。与真实应用一样，即使替身从不应答，超时或被中止的调用也会失败。
+- `run(fn, { caller })` 把 `fn` 作为来自其他应用的调用运行，用于读取 `getCaller()` 或 `getAccessIdentity()` 的代码。
+- `testLiveApp()` 在 `apps` 中代替另一个应用的 `void/live` 流，它的 `publish(topic, data)` 会到达该主题的每个订阅。
+
+示例见该指南的[测试](/docs/calling-another-app)部分。
+
+## 房间
+
+要测试聊天广播，把两个用户连到同一个房间，从一方发送消息，检查另一方收到了什么。给 `createTestEnv()` 传入 `rooms: true`，在带测试数据库的本地 Worker 中运行房间。
+
+例如，配合 [WebSockets 指南](/docs/websockets)中的聊天室和上面的 `ada` 用户：
+
+```ts
+// tests/chat.test.ts
+import { afterAll, beforeAll, beforeEach, expect, it } from 'vite-plus/test';
+import { createTestEnv, type TestEnv } from 'void/testing';
+
+let t: TestEnv;
+beforeAll(async () => {
+  t = await createTestEnv({ rooms: true });
+});
+beforeEach(() => t.reset());
+afterAll(() => t.dispose());
+
+it('relays a chat message to everyone in the room', async () => {
+  const room = t.room('/chat/[room]', { params: { room: 'lobby' } });
+  const sender = await room.connect({ user: ada });
+  const listener = await room.connect({ user: { ...ada, id: 'u2' } });
+  await sender.send({ type: 'chat.message', text: 'hi' });
+
+  expect(listener.received).toContainEqual(
+    expect.objectContaining({ type: 'chat.message', text: 'hi', userId: 'u1' }),
+  );
+});
+
+it('turns away signed-out users', async () => {
+  const socket = await t.room('/chat/[room]', { params: { room: 'lobby' } }).connect();
+  expect(socket.response?.status).toBe(401);
+});
+```
+
+- 按路由模式与 `params` 定位房间，与 [`getRoom()`](/docs/websockets) 相同。相同的 `params` 到达同一个房间。
+- `connect()` 会运行 `onBeforeConnect` 与 `onConnect`。`user` 与 `session` 设置房间内 `getUser()` 与 `getSession()` 的返回值；在没有身份认证的应用中，`connect()` 会拒绝它们。当 `onBeforeConnect` 拒绝连接时，`response` 被设置。钩子抛出错误时，`connect()` 以该错误 reject。
+- `send()` 在房间处理完事件并收到其回复后 resolve。`onMessage` 抛出错误时它 reject。
+- `received` 列出房间发给该连接的事件，包括广播。[二进制消息](/docs/websockets)以 `Uint8Array` 到达，`send()` 也接收一个。任一侧关闭连接后，`closed` 保存关闭代码与原因。
+- `close()` 从客户端一侧关闭，并等待 `onClose`。
+- `room.actions` 像 `getRoom()` 一样调用房间的 action：不带已登录用户，参数与结果会被复制。
+- `t.reset()` 清空每个房间的存储，并以代码 `1012` 关闭打开的连接，不运行 `onClose`。
+
+房间运行在独立的 Worker 中。用 `received`、`response` 与 `closed` 从测试中观察它。对于需要 `vi.mock()`、间谍、假定时器、调试器访问或测试进程覆盖率的断言，单独对导入的模块做测试。
+
+房间可以读取 D1、KV、R2 与 `env.ts` 中的值。没有默认值的必填值通过 `vars` 传入，使用字符串、数值或布尔值。其他绑定（包括队列）不可用。构建使用 Vite 配置的 `resolve` 与 `define` 设置。需要 Vite 插件才能编译的房间需要另一种测试方式。由于中间件不会运行，请在 `connect()` 中设置用户。
+
+在房间、导入文件、环境文件或 Vite 配置发生变化之前，测试文件复用房间构建。如果编辑了 `tsconfig.json` 或添加了被 `import.meta.glob()` 匹配的文件，删除 `node_modules/.cache/void/testing` 以重新构建。
 
 ## 邮件
 

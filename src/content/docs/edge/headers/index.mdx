@@ -3,18 +3,20 @@ title: 自定义响应头
 description: 在 void.config.ts 中定义自定义响应头，把 URL 模式匹配到具体的头部名与取值。
 ---
 
-在 [`void.config.ts`](/docs/config) 中用 `routing.headers` 字段定义自定义响应头。键是 URL 模式，值是 `"Name: value"` 字符串组成的数组。
+为了让浏览器长期复用带版本号的资源、同时检查 HTML 是否更新，请在 [`void.config.ts`](/docs/config) 中配置头部规则。每个路径模式对应一组头部。
 
-```json
-{
-  "routing": {
-    "headers": {
-      "/assets/*": ["Cache-Control: public, max-age=31536000, immutable"],
-      "/*": ["X-Frame-Options: DENY", "X-Content-Type-Options: nosniff"],
-      "/*.html": ["Cache-Control: no-cache"]
-    }
-  }
-}
+```ts
+import { defineConfig } from 'void/config';
+
+export default defineConfig({
+  routing: {
+    headers: {
+      '/assets/*': ['Cache-Control: public, max-age=31536000, immutable'],
+      '/*': ['X-Frame-Options: DENY', 'X-Content-Type-Options: nosniff'],
+      '/*.html': ['Cache-Control: no-cache'],
+    },
+  },
+});
 ```
 
 ## 规则
@@ -46,4 +48,4 @@ description: 在 void.config.ts 中定义自定义响应头，把 URL 模式匹�
 
 在 Void 平台上，Void 会读取受支持框架产出的 `_headers` 文件。你的 `routing.headers` 规则在其之后执行，因此可以覆盖框架的默认值。
 
-对于直接部署到 Cloudflare 的框架应用，请把 `_headers` 放在框架的静态资源目录里，它的规则作用于静态文件，在部署保留已有密钥时也是如此。要给 Worker 响应设置头部，请在框架的服务端代码里处理。
+对于直接部署到 Cloudflare 的框架应用，请把 `_headers` 放在框架的静态资源目录里，它的规则作用于静态文件，在部署保留已有密钥时也是如此。要给 Worker 响应设置头部，请在框架的服务端代码里处理。要在不使用该文件的情况下部署，把 `_headers` 列入资源目录的 `.assetsignore`。

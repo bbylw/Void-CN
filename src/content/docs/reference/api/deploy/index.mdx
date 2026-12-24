@@ -9,7 +9,7 @@ import Callout from '@/components/docs/Callout.astro';
 
 在应用的隔离环境中以托管模式构建：
 
-```sh
+```bash
 VOID_DEPLOY_BUILD=1 VOID_DEPLOY_PROJECT_ID=artifact npm run build
 ```
 
@@ -18,12 +18,15 @@ VOID_DEPLOY_BUILD=1 VOID_DEPLOY_PROJECT_ID=artifact npm run build
 ```ts
 import { prepareDeployArtifact } from 'void/deploy';
 
-const { artifact, assets } = await prepareDeployArtifact('/path/to/app');
+const { artifact, assets, warnings } = await prepareDeployArtifact('/path/to/app');
+for (const warning of warnings) console.warn(warning);
 ```
 
-`artifact` 包含部署清单、资源元数据以及所有 Worker 模块。`assets` 把资源的 URL 路径映射到 base64 字节。SPA 与静态站点使用与 `void deploy` 相同的输出目录和路由配置。在申请[发布审批](/docs/platform/administration/connected-apps)期间，请保持准备好的结果原样不变。
+`artifact` 包含部署清单、资源元数据以及所有 Worker 模块。`assets` 把资源的 URL 路径映射到 base64 字节。`warnings` 列出需要告知应用开发者的提示，例如 Void 平台会跳过的 `cloudflare` 键；没有需要报告的内容时为空。当应用设置了 Void 平台无法支持的 [`cloudflare` 键](/docs/cloudflare-platform-support)时，`prepareDeployArtifact` 会抛出错误并列出这些键。SPA 与静态站点使用与 `void deploy` 相同的输出目录和路由配置。在申请[发布审批](/docs/platform/administration/connected-apps)期间，请保持准备好的结果原样不变。
 
-该 API 适用于已构建的 Cloudflare Worker 应用、SPA 与静态站点。对于 Node 目标、Pages 的 `output: 'static'`、远程数据、部署时预渲染、Sandbox 或 Live 资源，请使用 `void deploy`。
+该 API 适用于已构建的 Cloudflare Worker 应用、SPA 与静态站点，包括包含 [live stream](/docs/live) 或 [Sandbox](/docs/sandboxes) 的应用。对于 Node 目标、Pages 的 `output: 'static'`、远程数据或部署时预渲染，请使用 `void deploy`。
+
+Sandbox 必须引用你已经推送过的镜像：把 `sandbox.platformImage` 设置为平台 registry 中带摘要钉住的引用。准备阶段不会构建或推送镜像，因此缺少 `platformImage` 的 `sandbox.image` Dockerfile 会抛出与 `void deploy` 相同的错误。私有预览不会运行 Sandbox；请改为发布应用。
 
 请在与应用构建相同的隔离环境中执行准备工作。应用配置与构建插件会执行项目代码；平台凭据只保留在发布服务器上。
 

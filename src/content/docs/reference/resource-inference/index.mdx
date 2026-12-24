@@ -14,6 +14,7 @@ Void 会根据应用使用的导入与环境绑定来配置 Cloudflare 绑定。
 | `STORAGE`    | `R2Bucket`               | `import { storage } from "void/storage"`                                                                                                                 | `env.STORAGE` 或 `c.env.STORAGE`                                             |
 | `AI`         | `Ai`                     | `import { ai } from "void/ai"`                                                                                                                           | `env.AI` 或 `c.env.AI`                                                       |
 | `BROWSER`    | `BrowserRun`             | `import { ImageResponse } from "void/image"`                                                                                                             | 不适用                                                                       |
+| `FLAGS`      | `Flagship`               | `import { defineFlags } from "void/flags"`                                                                                                               | 不适用                                                                       |
 | `SANDBOX`    | Managed Sandbox 能力     | `import { getSandbox } from "void/sandbox"`                                                                                                              | `getSandbox()`；原生 Cloudflare 环境还会暴露 `env.SANDBOX` / `c.env.SANDBOX` |
 | Auth         | 无                       | `import { ... } from "void/auth"`，或从 `void/client` / `void/client/react` / `void/client/vue` / `void/client/svelte` / `void/client/solid` 导入 `auth` | 无                                                                           |
 | `QUEUE_*`    | `Queue`                  | `import { queues } from "void/queues"`                                                                                                                   | `env.QUEUE_*`                                                                |
@@ -28,6 +29,8 @@ Void 会根据应用使用的导入与环境绑定来配置 Cloudflare 绑定。
 Durable state 由 `durable-objects/` 中的文件推导。例如 `durable-objects/shopping-cart.ts` 会创建 `SHOPPING_CART` 绑定，导出 `ShoppingCartDurableObject`，并记录它的迁移。见 [Durable State](/docs/durable-state)。
 
 例如，`workflows/publish-post.ts` 会为你提供 `WORKFLOW_PUBLISH_POST` 绑定，并导出 `PublishPostWorkflow` 类。Void 也会查看子目录。若不想让某个步骤辅助文件被识别为 Workflow，可以在文件名或目录名前加下划线。见 [Workflows](/docs/workflows)。
+
+导入 `void/flags` 会把 `FLAGS` 绑定到一个 Flagship 应用。开启了特性开关的 Void 平台会提供该应用。直连 Cloudflare 部署需要在 [`cloudflare.flagship`](/docs/config#cloudflare) 中配置一个已存在的应用，没有时 `void deploy` 会在构建之前停下。见[特性开关](/docs/flags#直连部署到-cloudflare)。
 
 ## 扫描的目录
 
@@ -74,12 +77,14 @@ Durable state 由 `durable-objects/` 中的文件推导。例如 `durable-object
 
 如果项目把代码组织在非标准的目录里，你可以覆盖被扫描的目录列表：
 
-```json
-{
-  "inference": {
-    "scanDirs": ["src", "lib", "workers"]
-  }
-}
+```ts
+import { defineConfig } from 'void/config';
+
+export default defineConfig({
+  inference: {
+    scanDirs: ['src', 'lib', 'workers'],
+  },
+});
 ```
 
 路径相对于项目根目录。设置 `inference.scanDirs` 后，它会完全替换默认目录。SSR 入口与应用源码的扫描仍然执行。

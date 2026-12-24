@@ -11,7 +11,7 @@ Void 的处理器运行在 [Hono](https://hono.dev) 上。要导入 Hono 的中�
 npm install hono
 ```
 
-Void 已经从 `void/html` 导出 [HTML 模板](/docs/reference/api/html)，并从 `void/jsx` 导出[路由处理器的 JSX](/docs/server-routing#jsx-处理器)。只有当你要直接使用 `hono/*` 导入时，才需要安装 Hono。
+Void 已经从 `void/html` 导出 [HTML 模板](/docs/reference/api/html)，并从 `void/jsx` 导出[路由处理器的 JSX](/docs/server-routing#jsx-处理器)。只有当你要直接使用 `hono/*` 导入时，才需要安装 Hono。Void 兼容 [Hono 4 与 Hono 5](#hono-4-与-hono-5)。
 
 ## 内置中间件
 
@@ -112,7 +112,7 @@ import { defineMiddleware } from 'void';
 export default defineMiddleware(uaBlocker({ blocklist: aiBots }));
 ```
 
-Workers 不允许在文件顶层使用定时器、随机值或 I/O。如果在创建中间件时用到了这些能力，有些包在开发环境能正常工作，但在预览与生产环境会失败，例如使用默认 store 的 `hono-rate-limiter`。要限制请求速率，可以把计数放在[持久状态](/docs/durable-state)里；在直连 Cloudflare 的部署中，也可以使用 [Workers Rate Limiting 绑定](/docs/type-safety#自定义绑定类型)。
+Workers 不允许在文件顶层使用定时器、随机值或 I/O。如果在创建中间件时用到了这些能力，有些包在开发环境能正常工作，但在预览与生产环境会失败，例如使用默认 store 的 `hono-rate-limiter`。要限制请求速率，可以使用[速率限制](/docs/rate-limiting)，或在[持久状态](/docs/durable-state)中保存精确计数。
 
 ## 校验查询参数
 
@@ -167,3 +167,60 @@ export function requirePageUser(c: CloudContext) {
 这在 loader、action 与中间件里都有效，包括客户端的页面导航。如果要在写入操作之后重定向，使用 `new HTTPException(303, { res: c.redirect('/login', 303) })`，这样下一次请求是 GET。
 
 对于上面这类登录检查，[`requireAuth(c, { throwRedirect: '/login' })`](/docs/reference/api/auth) 提供同样的守卫，并替你选好重定向状态码。
+
+## Hono 4 与 Hono 5
+
+Void 兼容 Hono 4（4.13.26 起）与 Hono 5（5.0.3 起）。Void 使用你应用安装的那份 Hono，因此 Void 处理器中的 `c` 就是 `hono/*` 辅助函数所期望的 context。
+
+如果 TypeScript 拒绝了类似 `getCookie(c)` 的调用，报错同时点名 `CloudContext` 与 `Context`，说明你的应用里有两份 Hono。在 Cloudflare 上，`routePath(c)` 这类辅助函数还会在运行时抛出。列出这些副本：
+
+```bash
+npm ls hono
+```
+
+安装上述区间内的 Hono 版本，只保留一份。区间之外的版本会被 pnpm 与 Yarn 报告为 `void` 未满足的 peer 依赖。
+
+出现第二份副本有两种情况：
+
+- npm 与 Bun 为工作区安装一次 Void，那份 Void 使用一份 Hono。请让工作区内所有 Void 应用保持相同的 Hono 主版本。pnpm 与 Yarn 会让每个应用的 Void 使用该应用自己的 Hono。
+- 应用原本没有 `hono` 依赖时，`bun add hono@4` 之后 Bun 仍把 Void 留在 Hono 5 上。删除 `bun.lock` 与 `node_modules`，再运行 `bun install`。
+
+### 把应用迁移到 Hono 5
+
+先升级 Void，再安装 Hono 5。旧版 Void 依赖 Hono 4，会安装出第二份副本。
+
+你的 Pages 适配器与 `void` 必须版本一致。一起升级，避免 npm 的 `ERESOLVE` 错误。如果你使用 `@void/md`，把 `@void/md@latest` 加到同一条命令中。
+
+```bash title="React"
+npm install void@latest @void/react@latest
+```
+
+```bash title="Vue"
+npm install void@latest @void/vue@latest
+```
+
+```bash title="Svelte"
+npm install void@latest @void/svelte@latest
+```
+
+```bash title="Solid"
+npm install void@latest @void/solid@latest
+```
+
+```bash title="Without Pages"
+npm install void@latest
+```
+
+然后安装 Hono 5。
+
+```bash
+npm install hono@5
+```
+
+Hono 的[迁移指南](https://github.com/honojs/hono/blob/main/docs/MIGRATION.md)列出了所有变更。在 Void 应用中，先检查这几项：
+
+- `c.req.json()` 返回 `unknown`。传入类型，例如 `c.req.json<{ name: string }>()`，或用 [`defineHandler.withValidator()`](/docs/server-routing#校验) 校验请求体。
+- 在[全局中间件](/docs/server-routing#全局中间件)中，`await next()` 之后 `c.req.param()` 不再返回路由参数。请在处理器或[目录中间件](/docs/server-routing#目录中间件)中读取。
+- 在 Hono 4 下由应用设置的签名 Cookie 会验证失败。在应用重新设置之前，`getSignedCookie()` 对它返回 `false`。
+
+Hono 5 在 `hono/handler` 中有自己的 `defineHandler()`。仍然从 `void` 导入 `defineHandler` 与 `defineMiddleware`：[类型化 fetch 客户端](/docs/typed-fetch)与页面 props 的类型来自 Void。

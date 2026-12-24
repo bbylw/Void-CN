@@ -34,6 +34,8 @@ export default defineEmail(async (message, env, ctx) => {
 
 `parseEmail(message)` 返回 `from`、`to`、`subject`、`text`、`html`、`attachments` 与 `headers`。每封邮件最多调用一次——底层数据流只能被读取一次。
 
+每封邮件都是一个[请求](/docs/request-state)：请求 locals 在每封邮件处理时都是全新的。
+
 ## 按收件人路由
 
 ```text
