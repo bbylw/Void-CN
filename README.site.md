@@ -1,6 +1,6 @@
-# Void 中文站
+# Void
 
-Void 的中文落地页与文档站点。内容翻译自官方 [void.cloud/guide](https://void.cloud/guide/) 与仓库 `README.md`，并按中文阅读习惯重新编辑。
+Void 的落地页与文档站点。内容整理自 [void.cloud/guide](https://void.cloud/guide/) 与 `README.md`。
 
 技术栈：**Astro + TypeScript + React + MDX + Tailwind CSS + pnpm**（TypeScript 6.x，其余依赖使用最新稳定版）。
 
@@ -83,7 +83,7 @@ badge: 可选徽标
 .dark { --c-bg: #0b0b0d; --c-fg: #ecece8; --c-accent: #ff7a45; … }
 ```
 
-字体（均只取 latin 子集，中文由系统 CJK 字体承接）：
+字体（均只取 latin 子集，CJK 由系统字体承接）：
 
 | 用途      | 字体                                            |
 | --------- | ----------------------------------------------- |
@@ -104,7 +104,7 @@ React 与 react-dom（约 227KB）只在产生搜索意图后才下载。
 
 | 交互           | 实现          | 职责                                  |
 | -------------- | ------------- | ------------------------------------- |
-| `SearchDialog` | React（按需） | ⌘K 命令面板，按子序列匹配支持中文检索 |
+| `SearchDialog` | React（按需） | ⌘K 命令面板，按子序列匹配，支持 CJK 检索 |
 | `ThemeToggle`  | 原生 Astro    | 深浅色切换                            |
 | `MobileMenu`   | 原生 Astro    | 抽屉式导航                            |
 | 代码块复制按钮 | 原生脚本      | 由 `code-blocks.ts` 注入              |

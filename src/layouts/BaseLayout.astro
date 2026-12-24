@@ -29,7 +29,7 @@ const {
 } = Astro.props;
 
 const pageTitle = title
-  ? `${title} · ${SITE.name} 中文文档`
+  ? `${title} · ${SITE.name}`
   : `${SITE.name} — Cloudflare Workers 上的全栈框架`;
 const canonical = new URL(Astro.url.pathname, Astro.site ?? 'https://void-cn.pages.dev');
 const ogImage = new URL('/og.png', Astro.site ?? 'https://void-cn.pages.dev').href;
@@ -95,7 +95,7 @@ const ogImage = new URL('/og.png', Astro.site ?? 'https://void-cn.pages.dev').hr
     <meta property="og:image" content={ogImage} />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="Void 中文文档" />
+    <meta property="og:image:alt" content="Void" />
     <meta name="twitter:image" content={ogImage} />
 
     <link rel="alternate" hreflang="zh-CN" href={canonical.href} />

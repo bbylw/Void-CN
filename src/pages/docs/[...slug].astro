@@ -25,7 +25,7 @@ const idx = flat.findIndex((i) => i.href.replace(/\/$/, '') === currentHref);
 const prev = idx > 0 ? flat[idx - 1] : undefined;
 const next = idx >= 0 && idx < flat.length - 1 ? flat[idx + 1] : undefined;
 
-/** 中文字符按 350 字/分钟估算，英文按 220 词/分钟 */
+/** CJK 字符按 350 字/分钟估算，英文按 220 词/分钟 */
 const raw = entry.body ?? '';
 const cjk = (raw.match(/[一-龥]/g) ?? []).length;
 const words = raw
