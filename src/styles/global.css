@@ -1,6 +1,6 @@
 @import 'tailwindcss';
 
-/* 仅引入拉丁子集：中文由字体栈中的系统字体（PingFang SC / Microsoft YaHei）承接。
+/* 仅引入拉丁子集：CJK 由字体栈中的系统字体（PingFang SC / Microsoft YaHei）承接。
    Space Grotesk = 展示/标题，IBM Plex Sans = 正文，JetBrains Mono = 代码。 */
 @font-face {
   font-family: 'Space Grotesk Variable';
@@ -45,8 +45,8 @@
      size-adjust      = x(webfont) / x(fallback)
      *-override       = metric(webfont) / size-adjust
    页面正文普遍带显式 line-height，因此行盒收益有限，主要收益来自 x 高度对齐后的
-   文字视觉大小与折行位置不变。中文不受影响：Arial / Courier New 没有 CJK 字形，
-   逐字符匹配会继续落到栈后面的 PingFang SC / Microsoft YaHei，中文栈保持原样。
+   文字视觉大小与折行位置不变。CJK 不受影响：Arial / Courier New 没有 CJK 字形，
+   逐字符匹配会继续落到栈后面的 PingFang SC / Microsoft YaHei，CJK 字体栈保持原样。
    不支持这些 descriptor 的旧浏览器（Baseline 2024-07 前）直接忽略，退回普通回退字体。
    每个 face 都显式声明 font-weight: 100 900：不写时它可能只被当成单一字重，粗体标题就会掉回系统字体。
    ────────────────────────────────────────────────────────────────── */
@@ -83,7 +83,7 @@
 }
 
 /* ────────────────────────────────────────────────────────────────
-   Void 中文站 · 设计系统 —— 石墨 × 信号橙
+   Void · 设计系统 —— 石墨 × 信号橙
    冷灰石墨底 + 唯一点缀色（信号橙）。工程感、克制、技术编辑。
    ──────────────────────────────────────────────────────────────── */
 

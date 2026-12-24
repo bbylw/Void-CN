@@ -10,7 +10,7 @@ type Entry = {
 
 type Hit = { entry: Entry; score: number; snippet: string };
 
-/** 依次匹配查询中的每个字符，返回命中位置（用于中文等无空格分词的语言）。 */
+/** 依次匹配查询中的每个字符，返回命中位置（用于 CJK 等无空格分词的语言）。 */
 function subsequence(text: string, query: string): number[] | null {
   const hay = text.toLowerCase();
   const needle = query.toLowerCase();
